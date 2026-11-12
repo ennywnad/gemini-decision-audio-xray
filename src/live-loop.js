@@ -16,8 +16,21 @@ const NO_SOUND_GRACE_MS = 10_000;
  * drops out-of-order responses, and decides when to auto-stop.
  */
 export class LiveLoop {
-  constructor({ ring, onResult, onError, onSkip, onAutoStop, autoStop = true }) {
+  constructor({
+    ring,
+    onResult,
+    onError,
+    onSkip,
+    onAutoStop,
+    autoStop = true,
+    mode = "xray",
+    tickMs = TICK_MS,
+    minWindowSeconds = MIN_WINDOW_SECONDS,
+  }) {
     this.ring = ring;
+    this.mode = mode;
+    this.tickMs = tickMs;
+    this.minWindowSeconds = minWindowSeconds;
     this.autoStop = autoStop;
     this.onResult = onResult;
     this.onError = onError;
@@ -60,7 +73,7 @@ export class LiveLoop {
         return;
       }
     }
-    if (now - this.lastTick < TICK_MS) return;
+    if (now - this.lastTick < this.tickMs) return;
     this.lastTick = now;
     this.tick();
   }
@@ -72,7 +85,7 @@ export class LiveLoop {
 
   tick() {
     if (this.stopped) return;
-    if (this.ring.filledSeconds < MIN_WINDOW_SECONDS) return;
+    if (this.ring.filledSeconds < this.minWindowSeconds) return;
     if (this.inFlight >= MAX_IN_FLIGHT) {
       this.onSkip?.();
       return;
@@ -85,7 +98,7 @@ export class LiveLoop {
     const sentAt = performance.now();
     this.inFlight++;
 
-    analyzeChunk(seq, audio, this.abort.signal)
+    analyzeChunk(seq, audio, this.abort.signal, this.mode)
       .then((res) => {
         if (this.stopped || seq <= this.latestShown) return; // stale — a newer chunk already rendered
         this.latestShown = seq;

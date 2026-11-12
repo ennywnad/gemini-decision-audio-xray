@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#f7f5f0" />
+    <meta name="color-scheme" content="light" />
+    <title>Wild Guess · Animal Sound Game with the Gemini Decisions API</title>
+    <meta
+      name="description"
+      content="Imitate the animal on screen and see how fast the Gemini Decisions API can guess your animal sound!"
+    />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐾</text></svg>" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/src/styles/animals.css" />
+  </head>
+  <body data-state="idle">
+    <div class="bg-dots" aria-hidden="true"></div>
+
+    <div class="game-shell">
+      <!-- Top Navigation & Latency Header -->
+      <header class="topbar">
+        <div class="nav-cluster">
+          <a href="/" class="nav-pill mono" aria-label="Back to Audio X-Ray">← X-Ray</a>
+          <a href="/ascii.html" class="nav-pill mono" aria-label="Open Fluid ASCII Art">✦ ASCII</a>
+        </div>
+        <div class="brand-title">
+          <span aria-hidden="true">🐾</span> Wild <b>Guess</b>
+        </div>
+        <div class="api-badge mono" title="Latest Gemini Decisions API latency">
+          <span id="hud-latency">--</span><small>ms</small>
+        </div>
+      </header>
+
+      <!-- Live Scoreboard Strip -->
+      <section class="scoreboard mono" aria-label="Game scoreboard">
+        <div class="score-cell">
+          <span class="score-label">SCORE</span>
+          <strong class="score-val" id="score-val">0</strong>
+        </div>
+        <div class="score-cell">
+          <span class="score-label">ANIMAL</span>
+          <strong class="score-val" id="round-val">0 / 8</strong>
+        </div>
+        <div class="score-cell">
+          <span class="score-label">STREAK</span>
+          <strong class="score-val" id="streak-val">0×</strong>
+        </div>
+        <div class="score-cell">
+          <span class="score-label">BEST TIME</span>
+          <strong class="score-val" id="best-time-val">--</strong>
+        </div>
+      </section>
+
+      <!-- Main Stage: Idle Start Screen / Active Animal Card / Summary Screen -->
+      <main class="stage-area">
+        <!-- 1. Start Screen -->
+        <section class="card-stage start-screen" id="start-screen">
+          <div class="parade" aria-hidden="true">🐕 🐈 🐄 🐓 🦁 🐑 🐷 🦆 🐒 🦉 🐍 🐸</div>
+          <h1 class="hero-heading">Can the AI guess your <i>animal sound</i>?</h1>
+          <p class="hero-copy">
+            We’ll show you <b>8 animals</b> one by one. Imitate each animal’s sound into your microphone!
+            The faster the <b>Gemini Decisions API</b> guesses your animal, the more points you earn.
+          </p>
+          <ul class="rules-list mono">
+            <li><span>⚡ Instant (&lt;2s)</span><b>up to 1,000 pts</b></li>
+            <li><span>🎭 Wild enthusiasm</span><b>up to +200 bonus</b></li>
+            <li><span>🔥 Streak combo</span><b>+100 pts per streak</b></li>
+          </ul>
+          <button id="start-btn" class="primary-btn" type="button">
+            <span class="btn-mic-icon" aria-hidden="true">🎤</span>
+            Start Animal Safari
+          </button>
+        </section>
+
+        <!-- 2. Active Round Card -->
+        <section class="card-stage play-screen" id="play-screen" hidden>
+          <div class="prompt-top">
+            <span class="prompt-tag mono" id="prompt-tag">IMITATE THIS ANIMAL</span>
+            <span class="elapsed-pill mono" id="elapsed-pill">0.0s</span>
+          </div>
+
+          <div class="animal-showcase" id="animal-showcase">
+            <div class="animal-halo" aria-hidden="true"></div>
+            <div class="animal-emoji" id="animal-emoji" role="img" aria-label="Target animal">🐄</div>
+          </div>
+
+          <h2 class="animal-name" id="animal-name">Cow</h2>
+          <p class="animal-hint" id="animal-hint">Say: <b>“MOOOOO!”</b></p>
+
+          <!-- Live Potential Points Speed Bar -->
+          <div class="speed-bonus-box">
+            <div class="speed-bonus-head mono">
+              <span>SPEED BONUS</span>
+              <strong id="potential-pts">+1,000 pts</strong>
+            </div>
+            <div class="speed-track">
+              <div class="speed-fill" id="speed-fill"></div>
+            </div>
+          </div>
+
+          <!-- Celebration Banner when Guessed Correctly -->
+          <div class="match-banner" id="match-banner" hidden>
+            <div class="match-badge mono" id="match-badge">✓ GUESSED IN 1.4s!</div>
+            <div class="match-points" id="match-points">+1,050 PTS</div>
+            <div class="match-sub mono" id="match-sub">Speed +900 · Enthusiasm +150</div>
+          </div>
+        </section>
+
+        <!-- 3. End-of-Game Summary Screen -->
+        <section class="card-stage summary-screen" id="summary-screen" hidden>
+          <div class="summary-rank mono" id="summary-rank">SAFARI NATURALIST</div>
+          <h2 class="summary-score"><span id="final-score">0</span> <small>pts</small></h2>
+          <p class="summary-sub" id="summary-sub">8 animals completed</p>
+
+          <div class="history-list mono" id="history-list" aria-label="Round results"></div>
+
+          <button id="play-again-btn" class="primary-btn" type="button">
+            🐾 Play Again
+          </button>
+        </section>
+      </main>
+
+      <!-- Live Decisions API Radar ("What Gemini Hears Right Now") -->
+      <section class="ai-radar" aria-label="Live Decisions API animal detector">
+        <div class="radar-top">
+          <div class="scope-mini">
+            <canvas id="scope-wave" class="scope-wave" aria-hidden="true"></canvas>
+            <span class="radar-status mono" id="radar-status">Tap Start to open mic</span>
+          </div>
+          <div class="enthusiasm-pill mono" id="enthusiasm-pill" title="Imitation enthusiasm score">
+            Energy: <b id="enthusiasm-val">—</b>
+          </div>
+        </div>
+
+        <div class="guess-bars" id="guess-bars" aria-live="polite">
+          <div class="guess-row is-empty">
+            <span class="guess-name mono">Waiting for your animal sound…</span>
+            <span class="guess-pct mono">--%</span>
+            <div class="guess-track"><div class="guess-fill" style="width: 0%"></div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Bottom Mobile Controls -->
+      <footer class="bottom-bar" id="bottom-bar" hidden>
+        <button id="skip-btn" class="secondary-btn mono" type="button">
+          Skip Animal →
+        </button>
+        <button id="stop-btn" class="secondary-btn danger-btn mono" type="button">
+          End Game
+        </button>
+      </footer>
+    </div>
+
+    <dialog id="gate" class="gate">
+      <form method="dialog" id="gate-form">
+        <h2>Enter access code</h2>
+        <p>Ask the host for the access code to continue.</p>
+        <input id="gate-input" name="code" type="password" autocomplete="current-password" required placeholder="Access code" />
+        <p class="gate-error" id="gate-error" hidden>That code didn't work.</p>
+        <button id="gate-submit" type="submit" class="btn">Unlock</button>
+      </form>
+    </dialog>
+
+    <div class="toast" id="toast" role="alert" hidden></div>
+
+    <script type="module" src="/src/animals-main.js"></script>
+  </body>
+</html>
+

@@ -1,8 +1,23 @@
+import { resolve } from "node:path";
 import { defineConfig } from "vite";
 import basicSsl from "@vitejs/plugin-basic-ssl";
 
+const multiPageRoutePlugin = () => ({
+  name: "multi-page-route-rewrite",
+  configureServer(server) {
+    server.middlewares.use((req, _res, next) => {
+      if (req.url === "/ascii" || req.url?.startsWith("/ascii?")) {
+        req.url = req.url.replace("/ascii", "/ascii.html");
+      } else if (req.url === "/animals" || req.url?.startsWith("/animals?")) {
+        req.url = req.url.replace("/animals", "/animals.html");
+      }
+      next();
+    });
+  },
+});
+
 export default defineConfig({
-  plugins: [basicSsl()], // phones require a secure context for getUserMedia
+  plugins: [basicSsl(), multiPageRoutePlugin()], // phones require a secure context for getUserMedia
   server: {
     host: true,
     proxy: {
@@ -13,5 +28,12 @@ export default defineConfig({
     target: "es2022",
     // Never inline the AudioWorklet as a data: URL — Safari rejects those in addModule().
     assetsInlineLimit: (file) => (file.includes("worklet") ? false : undefined),
+    rollupOptions: {
+      input: {
+        main: resolve(import.meta.dirname, "index.html"),
+        ascii: resolve(import.meta.dirname, "ascii.html"),
+        animals: resolve(import.meta.dirname, "animals.html"),
+      },
+    },
   },
 });

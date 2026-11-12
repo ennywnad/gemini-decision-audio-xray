@@ -12,6 +12,7 @@ update every second from a single API call. The decision latency is shown in lar
 - The **Express proxy** calls `ai.decisions.create()` via `@google/genai` with all 7 questions (see `server/questions.js`) and measures the upstream latency.
 - Responses carry a sequence number, and stale ones are dropped.
 - **Auto-stop**: once sound has been heard, 3 s of silence (low RMS audio level) ends the session. If no sound is heard within 10 s, it also stops.
+- **✦ Fluid ASCII Art (`/ascii.html` or `/ascii`)**: a real-time 2D Eulerian fluid + curl-vorticity + Chladni standing-wave ASCII canvas driven by 60 fps WebAudio FFT analysis and 6 Gemini Decisions API questions (`ASCII_QUESTIONS` in `server/questions.js`) covering vocal tone & arousal, speaker count, spoken topic, music detection, and speaking vs. singing.
 
 ## Run locally
 

@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#07080c" />
+    <title>Fluid ASCII · Live Audio &amp; Gemini Decisions API Art</title>
+    <meta
+      name="description"
+      content="Real-time interactive fluid ASCII art driven by live audio and the Gemini Decisions API — morphing with tone, speaker count, topic, music, and speaking vs. singing."
+    />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✦</text></svg>" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/src/styles/ascii.css" />
+  </head>
+  <body data-state="idle">
+    <!-- Full-viewport interactive Fluid ASCII stage -->
+    <div class="ascii-stage" id="ascii-stage">
+      <canvas id="ascii-canvas" class="ascii-canvas" aria-label="Interactive fluid ASCII art canvas"></canvas>
+    </div>
+
+    <!-- Top floating console -->
+    <header class="ascii-hud" id="hud">
+      <div class="hud-top">
+        <div class="brand-group">
+          <a href="/" class="back-pill mono" aria-label="Back to Audio X-Ray cards">← X-Ray</a>
+          <a href="/animals.html" class="back-pill mono" aria-label="Open Animal Sound Game">🐾 Animals</a>
+          <div class="brand">
+            <span class="brand-glyph" aria-hidden="true">✦</span>
+            <span class="brand-title">Fluid <b>ASCII</b></span>
+          </div>
+          <span class="model-pill mono" id="model-pill">gemini-decision-1</span>
+        </div>
+
+        <div class="hud-actions">
+          <button id="synth-btn" class="chip-btn mono" type="button" aria-pressed="false" title="Simulate audio energy to preview fluid physics without a mic">
+            ⚡ Synth Pulse
+          </button>
+          <button id="theme-btn" class="chip-btn mono" type="button" aria-label="Toggle dark phosphor or editorial ink theme">
+            ☀ Ink Mode
+          </button>
+          <button id="toggle-dock-btn" class="chip-btn mono" type="button" aria-expanded="true">
+            ▾ Hide Controls
+          </button>
+        </div>
+      </div>
+
+      <div class="hud-main">
+        <div class="controls" role="group" aria-label="Audio source">
+          <button id="mic-btn" class="src-btn" type="button" data-source="mic" aria-pressed="false" aria-label="Analyze microphone">
+            <svg class="icon-mic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z"/></svg>
+            <svg class="icon-stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>
+            <span class="src-label">Mic</span>
+          </button>
+          <button id="tab-btn" class="src-btn" type="button" data-source="tab" aria-pressed="false" aria-label="Analyze audio from a browser tab" hidden>
+            <svg class="icon-tab" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm0 4v10h16V8H4Zm7 2.5 5 3.5-5 3.5v-7Z"/></svg>
+            <svg class="icon-stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>
+            <span class="src-label">Tab</span>
+          </button>
+        </div>
+
+        <div class="scope-box">
+          <canvas id="scope-wave" class="scope-wave" aria-hidden="true"></canvas>
+          <div class="scope-meta">
+            <p class="status" id="status" role="status">Tap Mic, share a Tab, or drag across the ASCII fluid</p>
+            <p class="substatus mono" id="substatus">6 decisions · 60fps Navier-Stokes &amp; Curl field · drag canvas to stir</p>
+          </div>
+        </div>
+
+        <div class="telemetry mono" aria-label="Decision latency and acoustics">
+          <div class="lat-block">
+            <span class="lat-label">decision</span>
+            <span class="lat-num"><strong id="hud-latency">--</strong><small>ms</small></span>
+          </div>
+          <div class="mini-stats">
+            <span>p50 <b id="hud-p50">--</b></span>
+            <span># <b id="hud-chunks">0</b></span>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Bottom 5-Dimension Decisions & Interactive Synth Override Dock -->
+    <section class="dimensions-dock" id="dimensions-dock" aria-label="Live Audio Dimensions">
+      <div class="dock-bar">
+        <span class="dock-hint mono">
+          <span class="live-dot" aria-hidden="true"></span>
+          <span id="mode-indicator">Live Decisions API drives all 5 fluid dimensions — click any pill below to test or override</span>
+        </span>
+        <button id="reset-override-btn" class="reset-pill mono" type="button" hidden>
+          ↺ Return to Live API Auto
+        </button>
+      </div>
+
+      <div class="dim-grid">
+        <!-- 1. TONE -->
+        <article class="dim-card" id="dim-tone">
+          <header class="dim-head">
+            <span class="dim-tag mono">01 · TONE &amp; AROUSAL</span>
+            <span class="dim-conf mono" id="conf-tone">--</span>
+          </header>
+          <div class="dim-value-row">
+            <h2 class="dim-value" id="val-tone">Calm &amp; Serene</h2>
+            <span class="dim-sub mono" id="val-arousal">Gentle (1.6)</span>
+          </div>
+          <p class="dim-desc" id="desc-tone">Laminar bioluminescent tide &amp; long silky trails</p>
+          <div class="arousal-bar" title="Vocal delivery arousal / intensity">
+            <div class="arousal-fill" id="fill-arousal"></div>
+          </div>
+          <div class="pill-row" id="pills-tone" role="group" aria-label="Tone presets"></div>
+        </article>
+
+        <!-- 2. AMOUNT OF SPEAKERS -->
+        <article class="dim-card" id="dim-speakers">
+          <header class="dim-head">
+            <span class="dim-tag mono">02 · SPEAKERS</span>
+            <span class="dim-conf mono" id="conf-speakers">--</span>
+          </header>
+          <div class="dim-value-row">
+            <h2 class="dim-value" id="val-speakers">Solo Singularity</h2>
+            <span class="dim-sub mono" id="sub-speakers">1 Emitter</span>
+          </div>
+          <p class="dim-desc" id="desc-speakers">Central harmonic core radiating concentric currents</p>
+          <div class="pill-row" id="pills-speakers" role="group" aria-label="Speaker count presets"></div>
+        </article>
+
+        <!-- 3. SPOKEN TOPICS -->
+        <article class="dim-card" id="dim-topic">
+          <header class="dim-head">
+            <span class="dim-tag mono">03 · SPOKEN TOPIC</span>
+            <span class="dim-conf mono" id="conf-topic">--</span>
+          </header>
+          <div class="dim-value-row">
+            <h2 class="dim-value" id="val-topic">Pure Typographic Field</h2>
+            <span class="dim-sub mono" id="badge-topic">.:*#@</span>
+          </div>
+          <div class="ramp-preview mono" id="ramp-topic" title="Active ASCII density character ramp">
+            .,·:;!i1tfLCG08@#▓█
+          </div>
+          <div class="pill-row" id="pills-topic" role="group" aria-label="Topic glyph presets"></div>
+        </article>
+
+        <!-- 4. IF IT'S MUSIC -->
+        <article class="dim-card" id="dim-music">
+          <header class="dim-head">
+            <span class="dim-tag mono">04 · MUSIC DETECTION</span>
+            <span class="dim-conf mono" id="conf-music">--</span>
+          </header>
+          <div class="dim-value-row">
+            <h2 class="dim-value" id="val-music">Spoken / Non-Musical</h2>
+            <span class="dim-sub mono" id="sub-music">P(music) 12%</span>
+          </div>
+          <p class="dim-desc" id="desc-music">Chladni standing-wave crystal mode <span class="mono" id="chladni-ratio">3.0:5.0</span></p>
+          <div class="meter-track">
+            <div class="meter-bar" id="fill-music"></div>
+          </div>
+          <div class="pill-row" id="pills-music" role="group" aria-label="Music mode presets"></div>
+        </article>
+
+        <!-- 5. SPEAKING VS SINGING -->
+        <article class="dim-card" id="dim-vocal-mode">
+          <header class="dim-head">
+            <span class="dim-tag mono">05 · SPEAKING VS. SINGING</span>
+            <span class="dim-conf mono" id="conf-vocal-mode">--</span>
+          </header>
+          <div class="dim-value-row">
+            <h2 class="dim-value" id="val-vocal-mode">Speaking</h2>
+            <span class="dim-sub mono" id="sub-vocal-mode">Staccato Vectors</span>
+          </div>
+          <p class="dim-desc" id="desc-vocal-mode">Staccato syllabic bursts &amp; directional flow vectors</p>
+          <div class="pill-row" id="pills-vocal-mode" role="group" aria-label="Speaking vs singing presets"></div>
+        </article>
+      </div>
+    </section>
+
+    <dialog id="gate" class="gate">
+      <form method="dialog" id="gate-form">
+        <h2>Enter access code</h2>
+        <p>Ask the host for the access code to continue.</p>
+        <input id="gate-input" name="code" type="password" autocomplete="current-password" required placeholder="Access code" />
+        <p class="gate-error" id="gate-error" hidden>That code didn't work.</p>
+        <button id="gate-submit" type="submit" class="btn">Unlock</button>
+      </form>
+    </dialog>
+
+    <div class="toast" id="toast" role="alert" hidden></div>
+
+    <script type="module" src="/src/ascii-main.js"></script>
+  </body>
+</html>
+

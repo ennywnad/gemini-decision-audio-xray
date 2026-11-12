@@ -131,9 +131,35 @@ body[data-state="live"] .bg-glow {
 
 .console-top {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
+  gap: 10px;
   margin-bottom: 10px;
+}
+
+.console-top-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nav-link {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--magenta) 35%, var(--line));
+  color: var(--magenta);
+  background: color-mix(in srgb, var(--magenta) 7%, var(--surface));
+  text-decoration: none;
+  transition: transform 0.15s var(--ease-out), background-color 0.2s, border-color 0.2s;
+}
+
+.nav-link:hover {
+  transform: translateY(-1px);
+  background: color-mix(in srgb, var(--magenta) 14%, var(--surface));
+  border-color: var(--magenta);
 }
 
 .brand {

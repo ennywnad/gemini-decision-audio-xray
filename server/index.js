@@ -2,7 +2,7 @@ import express from "express";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { GoogleGenAI } from "@google/genai";
-import { QUESTIONS } from "./questions.js";
+import { QUESTIONS, ASCII_QUESTIONS, ANIMAL_QUESTIONS } from "./questions.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 8787;
@@ -61,7 +61,7 @@ app.post("/api/auth", (req, res) => {
   res.json({ ok: true });
 });
 
-app.post("/api/xray", async (req, res) => {
+async function handleDecisionRequest(req, res, defaultMode = "xray") {
   if (!checkAccess(req, res)) return;
   if (rateLimited(req.ip)) {
     return res.status(429).json({ error: "rate_limited" });
@@ -70,7 +70,7 @@ app.post("/api/xray", async (req, res) => {
     return res.status(500).json({ error: "server_missing_api_key" });
   }
 
-  const { seq, audio, mimeType = "audio/wav" } = req.body || {};
+  const { seq, audio, mimeType = "audio/wav", mode = defaultMode } = req.body || {};
   if (typeof audio !== "string" || audio.length === 0 || audio.length > MAX_AUDIO_B64) {
     return res.status(400).json({ error: "invalid_audio" });
   }
@@ -78,12 +78,14 @@ app.post("/api/xray", async (req, res) => {
     return res.status(400).json({ error: "unsupported_mime_type" });
   }
 
+  const questions =
+    mode === "ascii" ? ASCII_QUESTIONS : mode === "animals" ? ANIMAL_QUESTIONS : QUESTIONS;
   const t0 = performance.now();
   try {
     const result = await ai.decisions.create({
       model: MODEL,
       input: [{ type: "audio", data: audio, mime_type: mimeType }],
-      questions: QUESTIONS,
+      questions,
     });
     const latencyMs = Math.round(performance.now() - t0);
 
@@ -104,12 +106,18 @@ app.post("/api/xray", async (req, res) => {
       error: err?.message || "upstream_error",
     });
   }
-});
+}
+
+app.post("/api/xray", (req, res) => handleDecisionRequest(req, res, "xray"));
+app.post("/api/ascii", (req, res) => handleDecisionRequest(req, res, "ascii"));
+app.post("/api/animals", (req, res) => handleDecisionRequest(req, res, "animals"));
 
 // ── Production: serve the built Vite app ──────────────────────────────────
 if (process.env.NODE_ENV === "production") {
   const dist = path.resolve(__dirname, "../dist");
   app.use(express.static(dist, { maxAge: "1h", index: false }));
+  app.get(["/ascii", "/ascii.html"], (_req, res) => res.sendFile(path.join(dist, "ascii.html")));
+  app.get(["/animals", "/animals.html"], (_req, res) => res.sendFile(path.join(dist, "animals.html")));
   app.get(/^(?!\/api\/).*/, (_req, res) => res.sendFile(path.join(dist, "index.html")));
 }
 
