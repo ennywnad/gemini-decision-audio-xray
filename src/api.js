@@ -1,0 +1,42 @@
+const CODE_KEY = "audio-xray:access-code";
+
+export const accessCode = {
+  get: () => localStorage.getItem(CODE_KEY) || "",
+  set: (v) => localStorage.setItem(CODE_KEY, v),
+  clear: () => localStorage.removeItem(CODE_KEY),
+};
+
+export class ApiError extends Error {
+  constructor(status, code) {
+    super(code);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+async function post(path, body, signal) {
+  const res = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-access-code": accessCode.get() },
+    body: JSON.stringify(body ?? {}),
+    signal,
+  });
+  let data = null;
+  try {
+    data = await res.json();
+  } catch {}
+  if (!res.ok) throw new ApiError(res.status, data?.error || `http_${res.status}`);
+  return data;
+}
+
+export async function getHealth() {
+  const res = await fetch("/api/health");
+  if (!res.ok) throw new ApiError(res.status, "health_failed");
+  return res.json();
+}
+
+export const checkAccessCode = () => post("/api/auth");
+
+/** @returns {Promise<{seq:number, latencyMs:number, answers:object|null, usage:object|null, promptFeedback:object|null}>} */
+export const analyzeChunk = (seq, audioB64, signal) =>
+  post("/api/xray", { seq, audio: audioB64, mimeType: "audio/wav" }, signal);

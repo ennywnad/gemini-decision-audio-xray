@@ -1,0 +1,26 @@
+{
+  "name": "audio-xray",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Live audio X-ray powered by the Gemini Decisions API",
+  "scripts": {
+    "dev": "concurrently -k -n api,web -c cyan,magenta \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:api": "node --watch --env-file-if-exists=.env server/index.js",
+    "dev:web": "vite",
+    "build": "vite build",
+    "start": "NODE_ENV=production node server/index.js"
+  },
+  "engines": {
+    "node": ">=20.6"
+  },
+  "dependencies": {
+    "@google/genai": "^3.2.0",
+    "express": "^5.1.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-basic-ssl": "^2.3.0",
+    "concurrently": "^9.1.2",
+    "vite": "^7.0.6"
+  }
+}

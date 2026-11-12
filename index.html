@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#f7f5f0" />
+    <meta name="color-scheme" content="light" />
+    <title>Audio X-Ray · Live audio insights with the Gemini Decisions API</title>
+    <meta
+      name="description"
+      content="Speak and watch 7 calibrated audio insights — language, speaker, sentiment, clarity, acoustic events and more — update live with the Gemini Decisions API."
+    />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🩻</text></svg>" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/src/styles/index.css" />
+  </head>
+  <body>
+    <div class="bg-grid" aria-hidden="true"></div>
+    <div class="bg-glow" aria-hidden="true"></div>
+
+    <header class="console" id="hud">
+      <div class="console-top">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span class="brand-name">Audio <b>X-Ray</b></span>
+        </div>
+        <span class="model-pill mono" id="model-pill">gemini-decision-1</span>
+      </div>
+
+      <div class="console-main">
+        <div class="controls" role="group" aria-label="Audio source">
+          <button id="mic-btn" class="src-btn" type="button" data-source="mic" aria-pressed="false" aria-label="Analyze microphone">
+            <svg class="icon-mic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z"/></svg>
+            <svg class="icon-stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>
+            <span class="src-label">Mic</span>
+          </button>
+          <button id="tab-btn" class="src-btn" type="button" data-source="tab" aria-pressed="false" aria-label="Analyze audio from a browser tab" hidden>
+            <svg class="icon-tab" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm0 4v10h16V8H4Zm7 2.5 5 3.5-5 3.5v-7Z"/></svg>
+            <svg class="icon-stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>
+            <span class="src-label">Tab</span>
+          </button>
+        </div>
+
+        <div class="scope">
+          <canvas id="scope-wave" class="scope-wave" aria-hidden="true"></canvas>
+          <p class="status" id="status" role="status">Tap Mic or share a Tab</p>
+        </div>
+
+        <div class="speed" aria-label="Decision latency">
+          <span class="speed-label">latency</span>
+          <span class="speed-num"><span id="hud-latency" class="mono">--</span><small>ms</small></span>
+          <canvas id="hud-spark" class="hud-spark" aria-hidden="true"></canvas>
+        </div>
+      </div>
+
+      <div class="console-foot">
+        <p class="substatus mono" id="substatus">7 decisions · 1 request · every second</p>
+        <dl class="hud-stats mono">
+          <div><dt>p50</dt><dd id="hud-p50">--</dd></div>
+          <div><dt>e2e</dt><dd id="hud-rtt">--</dd></div>
+          <div><dt>tok</dt><dd id="hud-tokens">--</dd></div>
+          <div><dt>#</dt><dd id="hud-chunks">0</dd></div>
+        </dl>
+      </div>
+    </header>
+
+    <main>
+      <h1 class="visually-hidden">Audio X-Ray</h1>
+
+      <ul class="legend" aria-label="Categories">
+        <li class="accent-cyan">Speech</li>
+        <li class="accent-violet">Speaker</li>
+        <li class="accent-magenta">Acoustics</li>
+      </ul>
+
+      <div id="cards" class="cards"></div>
+
+
+      <footer class="foot">
+        <p>
+          Powered by the <b>Gemini Decisions API</b>. Probabilities are calibrated;
+          cards dim when confidence is below 55% or no speech is detected.
+        </p>
+      </footer>
+    </main>
+
+    <dialog id="gate" class="gate">
+      <form method="dialog" id="gate-form">
+        <h2>Enter access code</h2>
+        <p>Ask the host for the access code to continue.</p>
+        <input id="gate-input" name="code" type="password" autocomplete="current-password" required placeholder="Access code" />
+        <p class="gate-error" id="gate-error" hidden>That code didn't work.</p>
+        <button id="gate-submit" type="submit" class="btn">Unlock</button>
+      </form>
+    </dialog>
+
+    <div class="toast" id="toast" role="alert" hidden></div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
