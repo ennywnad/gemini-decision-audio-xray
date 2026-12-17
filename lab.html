@@ -196,6 +196,17 @@
           </header>
           <div id="timeline" aria-label="Timeline of what was heard. Hover for details"></div>
           <div class="digest" id="digest"></div>
+          <div class="recap-bar">
+            <button class="recap-btn" id="recap-btn" type="button">📝 What happened?</button>
+            <label class="toggle select">Written by <select id="opt-recap"><option value="">checking…</option></select></label>
+            <label class="toggle"><input type="checkbox" id="opt-auto-recap" /> <span>Every 10 min in Ear mode</span></label>
+            <span class="recap-status mono" id="recap-status"></span>
+          </div>
+          <p class="recap-help">
+            Summarizes the memory above from <b>text only</b>: minute-by-minute tallies plus the words heard. No audio is
+            sent, so a local model on this Mac can do it as well as the cloud. Pick <b>both</b> to compare them on the same input.
+          </p>
+          <ol class="recaps" id="recaps" aria-live="polite"></ol>
         </article>
       </section>
 
@@ -227,6 +238,7 @@
                 <tr class="row-slow"><td>Words, lyrics, word counts</td><td id="mm-slow-model">gemini-flash-latest</td><td id="mm-slow-where">cloud</td><td id="mm-slow">~3 s</td><td>Open-ended text needs a generative / ASR model.</td><td><b>Whisper</b> via LOCAL_TRANSCRIBE_URL ✓</td></tr>
                 <tr class="row-slow"><td>Sound labels, notes</td><td>gemini-flash-latest</td><td>cloud</td><td>~3 s</td><td>Needs world knowledge, not a fixed list.</td><td>—</td></tr>
                 <tr class="row-slow"><td>Bird species</td><td colspan="5">Moved to <a href="/birds.html">Bird Ear</a>, its own page and three lanes.</td></tr>
+                <tr class="row-recap"><td>"What happened?" recap</td><td id="mm-recap-model">--</td><td id="mm-recap-where">--</td><td id="mm-recap">--</td><td>Text in, text out: the 30-min log fits in a few KB, so any LLM can write it.</td><td id="mm-recap-local"><b>Ollama</b> via OLLAMA_URL</td></tr>
                 <tr class="row-local"><td>Memory, timeline, digest</td><td>Plain JS + localStorage</td><td>browser</td><td>0 ms</td><td>Aggregation is bookkeeping, not inference.</td><td>already local</td></tr>
               </tbody>
             </table>
@@ -247,6 +259,10 @@
           <details class="wire">
             <summary class="mono">Last slow-lane response</summary>
             <pre id="wire-slow" class="mono">nothing yet</pre>
+          </details>
+          <details class="wire">
+            <summary class="mono">Last recap: the exact text sent (no audio)</summary>
+            <pre id="wire-recap" class="mono">nothing yet</pre>
           </details>
         </article>
       </section>

@@ -64,23 +64,6 @@
 .bn-scores .bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .bn-scores .bar i { display: block; height: 100%; background: var(--local); }
 .bn-scores .score { text-align: right; font-size: 11px; }
-/* response-time race: BirdNET's species vs Gemini's words */
-.race { margin: 10px 0 2px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
-.race-row { display: grid; grid-template-columns: 128px minmax(0, 1fr) 52px; white-space: nowrap; gap: 8px; align-items: center; font-size: 11px; }
-.race-row + .race-row { margin-top: 4px; }
-.race-track { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
-.race-track i { display: block; height: 100%; border-radius: 4px; transition: width 0.1s linear; }
-.race-bn .race-track i { background: var(--local); }
-.race-gem .race-track i { background: var(--slow); }
-.race-row.is-live .race-track i {
-  background-image: repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.35) 0 6px, transparent 6px 12px);
-  background-color: var(--slow);
-  background-size: 17px 17px;
-  animation: race-stripes 0.6s linear infinite;
-}
-@keyframes race-stripes { to { background-position: 17px 0; } }
-.race-val { text-align: right; }
-.race-caption { margin: 6px 0 0; font-size: 11px; color: var(--text-dim); font-family: var(--sans, inherit); }
 .feed-note.is-writing { color: var(--slow); animation: armed 1.2s ease-in-out infinite; }
 .hearing-note { margin: 6px 0 0; font-size: 11px; color: var(--text-dim); }
 .hearing-note.is-warn { color: var(--local); }

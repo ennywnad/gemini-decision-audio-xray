@@ -1,6 +1,6 @@
 # Listening roadmap: next features for Lab and Bird Ear
 
-_Dec 16, 2026 · status: in progress (items 0 and 1 done)_
+_Dec 16, 2026 · status: in progress (items 0, 1 and 2 done)_
 
 Every idea below follows the pattern the Lab already uses, so each one first answers
 **which lane does the work**:
@@ -86,19 +86,34 @@ Typical: species on screen after 0.12–0.15 s, Gemini's words after 3–3.5 s (
 
 **Follow-up.** Overlap segments by 1 s so a song cut at the boundary still gets a full 3 s window.
 
-## 2. "What happened?" summaries (S)
+## 2. "What happened?" summaries (S) — done
 
 **Why.** The ear already remembers a 30-minute timeline. A plain-language recap ("Mostly quiet; 4 min of
 conversation, a child singing in G major around 6:10, music after that") makes that memory useful at a glance.
 
-**Design.**
-- Runs only on **text**: `memory.digest()` plus recent transcripts. No audio is sent, so it's cheap.
-- New `/api/summary` with providers: Gemini Flash (cloud) or **Ollama** (`OLLAMA_URL`, local; Ollama is
-  already installed on this Mac, e.g. `ollama run gemma3`).
-- Trigger: a "Summarize" button, plus an optional auto-summary every 10 minutes in Ear mode. Summaries are stored
-  in memory and show as feed entries.
+**What was built.**
+- `src/lab/recap.js` condenses memory into plain text: overall shares, minute-by-minute runs (sound source · voice ·
+  speaking/singing · mood · key, identical minutes merged, gaps marked "not listening"), then up to 60 timestamped
+  transcripts. A full half hour is 1–3 KB, about 550 tokens. No audio is sent.
+- `POST /api/summary {input, provider}` with `gemini` (`SUMMARY_MODEL`, default `LISTEN_MODEL`) or `ollama`
+  (`OLLAMA_URL`, `OLLAMA_MODEL`). Both get the same prompt and JSON schema: headline, 2–4 sentence recap, up to 4
+  timed moments. Ollama's load/prompt/generate timings are returned. `/api/health` lists `summaryProviders`
+  with whether Ollama is running and has the model.
+- Lab Memory panel: **📝 What happened?** button, a *Written by* picker (Gemini, Ollama, or both side by side), and
+  an optional recap every 10 min in Ear mode (skipped if the last 10 min were mostly quiet). Comparing both shows
+  a response-time race like Bird Ear's, plus "the exact text both models got". Recaps are saved in memory and
+  get a pointer in the feed. The model map, latency ladder and "on the wire" section show which model ran.
 
-**Done when:** both providers produce a summary from the same digest and the model map shows which one ran.
+**Results** (same synthetic 30-min log, M5 Max, 48 GB):
+
+| Model | Where | Time | Notes |
+| --- | --- | --- | --- |
+| gemini-flash-latest | cloud | 2.8–3.5 s | Tight, accurate, uses the log's times |
+| qwen3.6:35b-a3b (MoE, ~3B active) | Ollama | 5–6 s warm; ~30 s first call after loading | Good once told "no greeting, ≤ 4 sentences" |
+| gemma4:31b (dense) | Ollama | > 60 s | 8 tok/s and ~1 min just to read the input; too slow for this |
+
+Lesson learned: running `ollama serve` while the Ollama app is open starts a second server; each loads its own
+copy of the model, which doubles memory use and slows both down. Use one or the other.
 
 ## 3. Tempo / BPM (S)
 

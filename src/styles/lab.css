@@ -640,6 +640,60 @@ button.chip:hover { border-color: var(--line-hi); }
   border-color: var(--red);
   animation: armed 0.9s ease-in-out infinite;
 }
+/* response-time race: two answers to the same request on one time axis (Bird Ear, Lab recaps) */
+.race { margin: 10px 0 2px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.race-row { --c: var(--slow); display: grid; grid-template-columns: 128px minmax(0, 1fr) 52px; white-space: nowrap; gap: 8px; align-items: center; font-size: 11px; }
+.race-row + .race-row { margin-top: 4px; }
+.race-bn, .race-ollama { --c: var(--local); }
+.race-gem, .race-gemini { --c: var(--slow); }
+.race-track { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.race-track i { display: block; height: 100%; border-radius: 4px; background: var(--c); transition: width 0.1s linear; }
+.race-row.is-live .race-track i {
+  background-image: repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.35) 0 6px, transparent 6px 12px);
+  background-size: 17px 17px;
+  animation: race-stripes 0.6s linear infinite;
+}
+@keyframes race-stripes { to { background-position: 17px 0; } }
+.race-val { text-align: right; }
+.race-caption { margin: 6px 0 0; font-size: 11px; color: var(--text-dim); font-family: var(--sans, inherit); }
+
+/* ── Recaps ─────────────────────────────────────────────────────────────── */
+.recap-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 16px; font-size: 12px; color: var(--text-dim); }
+.recap-btn {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--local);
+  background: color-mix(in srgb, var(--local) 10%, var(--surface));
+  color: var(--text);
+  cursor: pointer;
+}
+.recap-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--local) 18%, var(--surface)); }
+.recap-btn:disabled { opacity: 0.5; cursor: progress; }
+.recap-status { font-size: 11px; }
+.recap-status.is-error { color: var(--red); }
+.recap-help { margin: 8px 0 0; font-size: 12px; color: var(--text-faint); max-width: 80ch; line-height: 1.5; }
+.recaps { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.recap-run { padding: 12px 14px; border-radius: var(--radius-sm); background: var(--surface-hi); border: 1px solid var(--line); animation: feed-in 0.4s var(--ease-out); }
+.recap-run.is-past { animation: none; }
+.recap-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 8px; }
+.recap-card { border-left: 3px solid var(--c, var(--slow)); padding-left: 10px; }
+.recap-card.is-local { --c: var(--local); }
+.recap-card .feed-meta { margin-bottom: 4px; }
+.recap-head { margin: 0; font-family: var(--serif); font-size: 19px; line-height: 1.25; }
+.recap-text { margin: 6px 0 0; font-size: 14px; line-height: 1.5; }
+.recap-moments { margin: 8px 0 0; padding: 0; list-style: none; font-size: 12.5px; color: var(--text-dim); }
+.recap-moments b { font-family: var(--mono); font-size: 10.5px; font-weight: 500; color: var(--text-faint); margin-right: 6px; }
+.recap-pending { margin: 6px 0 0; font-size: 13px; color: var(--text-faint); animation: armed 1.2s ease-in-out infinite; }
+.recap-error { margin: 6px 0 0; font-size: 13px; color: var(--red); }
+.recap-input { margin-top: 8px; font-size: 11px; color: var(--text-faint); }
+.recap-input pre { max-height: 220px; overflow: auto; white-space: pre-wrap; font-size: 10.5px; }
+.feed-item.kind-recap { border-left: 3px solid var(--local); }
+.feed-item.kind-recap a { color: inherit; }
+.row-recap { --c: var(--local); }
+
 .ghost-btn.is-armed { color: #fff; background: var(--red); border-color: var(--red); }
 @keyframes armed { 50% { opacity: 0.75; } }
 

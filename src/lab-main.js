@@ -3,7 +3,7 @@
 //   fast  → src/live-loop.js        (Decisions API, 10 questions, 1 Hz)
 //   slow  → src/lab/listen-loop.js  (generative / local ASR, 6 s segments, gated by the fast lane)
 
-import { getHealth, checkAccessCode, accessCode } from "./api.js";
+import { getHealth, checkAccessCode, accessCode, summarize } from "./api.js";
 import { startCapture, canShareTab, SAMPLE_RATE } from "./audio/mic.js";
 import { LiveLoop } from "./live-loop.js";
 import { mountCards } from "./ui/cards.js";
@@ -15,6 +15,7 @@ import { LAB_INSIGHTS, LAB_CATEGORIES } from "./lab/lab-insights.js";
 import { createEdgeDsp } from "./lab/edge-dsp.js";
 import { ListenLoop, SEGMENT_SECONDS } from "./lab/listen-loop.js";
 import { createMemory } from "./lab/memory.js";
+import { buildRecapInput } from "./lab/recap.js";
 import { mountPipeline, mountLadder } from "./lab/pipeline.js";
 import { mountPitchTrace, mountChroma, renderDigest } from "./lab/views.js";
 import { mountTimeline } from "./lab/timeline.js";
@@ -29,6 +30,8 @@ const toastEl = $("toast");
 const optEar = $("opt-ear");
 const optGate = $("opt-gate");
 const optProvider = $("opt-provider");
+const optRecap = $("opt-recap");
+const optAutoRecap = $("opt-auto-recap");
 
 const cards = mountCards($("cards"), { insights: LAB_INSIGHTS, categories: LAB_CATEGORIES });
 const hud = mountHud($("hud"));
@@ -366,6 +369,8 @@ $("word-cloud").addEventListener("click", (e) => {
 /** Clears memory only (the Memory panel's button). */
 function clearMemory() {
   memory.clear();
+  $("recaps").innerHTML = "";
+  setRecapStatus("");
   $("feed").innerHTML = `<li class="feed-empty">Words, lyrics and notable sounds will show up here.</li>`;
   refreshMemory();
   renderWords();
@@ -415,6 +420,7 @@ function refreshMemory() {
 
 setInterval(() => {
   refreshMemory();
+  maybeAutoRecap();
   if (state === "live") {
     const s = Math.floor((Date.now() - sessionStart) / 1000);
     $("hud-session").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
@@ -440,6 +446,228 @@ function onSlowResultFromMemory(h) {
 }
 renderWords();
 refreshMemory();
+
+// ── "What happened?" recaps ─────────────────────────────────────────────────
+// Text-only summaries of the memory log, by Gemini (cloud) or Ollama (local), or both on the same input.
+const RECAP_KEY = "audio-xray:lab-recap-provider";
+const AUTO_RECAP_KEY = "audio-xray:lab-auto-recap";
+const AUTO_RECAP_MS = 10 * 60 * 1000;
+let recapProviders = [];
+let recapBusy = false;
+let lastRecapAt = 0;
+
+const hm = (t) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const secs = (ms) => `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s`;
+const RECAP_NAMES = { gemini: "Gemini", ollama: "Ollama" };
+const recapIcon = (where) => (where === "local" ? "🏠" : "☁️");
+const UNAVAILABLE = { not_configured: "not set up", unreachable: "not running", model_not_pulled: "model not pulled" };
+const RECAP_ERRORS = {
+  ollama_unreachable: "Ollama isn't running. Start it with `ollama serve` (or open the Ollama app).",
+  ollama_model_not_pulled: "Ollama is running but the model isn't downloaded. Run `ollama pull` for it.",
+  ollama_not_configured: "Ollama isn't set up: add OLLAMA_URL to .env.",
+  empty_summary: "The model answered, but without a recap.",
+  ollama_bad_json: "Ollama's answer was cut off or wasn't valid JSON. Try again.",
+  gemini_bad_json: "Gemini's answer wasn't valid JSON. Try again.",
+  rate_limited: "Rate limited. Try again in a minute.",
+};
+
+function renderRecapOptions() {
+  const ok = recapProviders.filter((p) => p.available);
+  const opts = recapProviders.map(
+    (p) =>
+      `<option value="${p.id}"${p.available ? "" : " disabled"}>${recapIcon(p.where)} ${esc(p.model)}${
+        p.available ? "" : ` (${UNAVAILABLE[p.reason] ?? p.reason})`
+      }</option>`,
+  );
+  if (ok.length >= 2) opts.push(`<option value="both">⚖️ both, side by side</option>`);
+  const keep = optRecap.value;
+  optRecap.innerHTML = opts.join("") || `<option value="">nothing configured</option>`;
+  const usable = (v) => [...optRecap.options].some((o) => o.value === v && !o.disabled);
+  const saved = localStorage.getItem(RECAP_KEY);
+  optRecap.value = usable(keep) ? keep : usable(saved) ? saved : ok.length >= 2 ? "both" : (ok[0]?.id ?? "");
+  $("recap-btn").disabled = recapBusy || !optRecap.value;
+
+  const ollama = recapProviders.find((p) => p.id === "ollama");
+  $("mm-recap-local").innerHTML = !ollama
+    ? "<b>Ollama</b> via OLLAMA_URL"
+    : ollama.available
+      ? `<b>Ollama</b> · ${esc(ollama.model)} ✓`
+      : `<b>Ollama</b> · ${esc(ollama.model)} (${UNAVAILABLE[ollama.reason] ?? ollama.reason})`;
+  if ($("mm-recap-model").textContent === "--" && recapProviders.length) {
+    $("mm-recap-model").textContent = recapProviders.map((p) => p.model).join(" / ");
+    $("mm-recap-where").textContent = recapProviders.map((p) => p.where).join(" / ");
+  }
+}
+
+async function refreshRecapProviders() {
+  try {
+    recapProviders = (await getHealth()).summaryProviders ?? [];
+    renderRecapOptions();
+  } catch {}
+}
+
+function setRecapStatus(text, isError = false) {
+  const el = $("recap-status");
+  el.textContent = text;
+  el.classList.toggle("is-error", isError);
+}
+
+/** Both answers on one time axis, growing live while one is still writing. */
+function recapRaceHtml(results, elapsed) {
+  const scale = Math.max(1, elapsed, ...results.map((r) => r.ms ?? 0));
+  const rows = results
+    .map((r) => {
+      const ms = r.pending ? elapsed : r.ms;
+      return `<div class="race-row race-${r.provider}${r.pending ? " is-live" : ""}">
+        <span class="mono">${recapIcon(r.where)} ${RECAP_NAMES[r.provider] ?? r.provider} · ${r.where}</span>
+        <div class="race-track"><i style="width:${((ms / scale) * 100).toFixed(1)}%"></i></div>
+        <span class="race-val mono">${r.error ? "failed" : `${secs(ms)}${r.pending ? "…" : ""}`}</span></div>`;
+    })
+    .join("");
+  let caption = "Same text, sent to both at once.";
+  const done = results.filter((r) => !r.pending && !r.error);
+  if (done.length === 2) {
+    const [fast, slow] = [...done].sort((a, b) => a.ms - b.ms);
+    const t = slow.timing ?? {};
+    const load =
+      t.loadMs > 500
+        ? `, ${secs(t.loadMs)} of it loading the model into memory`
+        : t.promptMs > 3000
+          ? `, ${secs(t.promptMs)} of it reading the log: the first call after loading is slow`
+          : "";
+    caption = `${RECAP_NAMES[fast.provider]} finished in <b>${secs(fast.ms)}</b>, ${RECAP_NAMES[slow.provider]} in <b>${secs(slow.ms)}</b> (${(
+      slow.ms / fast.ms
+    ).toFixed(1)}× longer${load}).`;
+  }
+  return `${rows}<p class="race-caption">${caption}</p>`;
+}
+
+function recapCardHtml(r) {
+  const head = `<div class="feed-meta mono"><span>${recapIcon(r.where)} ${esc(r.model)} · ${r.where}</span>${
+    r.latencyMs ? `<span>${secs(r.latencyMs)}</span>` : ""
+  }${r.tokens?.input ? `<span>${r.tokens.input} → ${r.tokens.output} tok</span>` : ""}</div>`;
+  const cls = `recap-card${r.where === "local" ? " is-local" : ""}`;
+  if (r.pending) return `<div class="${cls}">${head}<p class="recap-pending">✍️ ${RECAP_NAMES[r.provider]} is writing…</p></div>`;
+  if (r.error) return `<div class="${cls}">${head}<p class="recap-error">${esc(RECAP_ERRORS[r.error] ?? r.error)}</p></div>`;
+  const s = r.result;
+  const moments = s.moments?.length
+    ? `<ul class="recap-moments">${s.moments.map((m) => `<li><b>${esc(m.time)}</b>${esc(m.what)}</li>`).join("")}</ul>`
+    : "";
+  return `<div class="${cls}">${head}<h3 class="recap-head">${esc(s.headline)}</h3><p class="recap-text">${esc(s.recap)}</p>${moments}</div>`;
+}
+
+function recapRunHtml(run, elapsed = 0) {
+  const why = run.trigger === "auto" ? "auto, every 10 min" : "you asked";
+  return `
+    <div class="feed-meta mono">
+      <span>${clock(run.t)}</span><span class="feed-why">${why}</span><span>covers ${hm(run.from)}–${hm(run.t)}</span>
+      <span class="feed-model is-local">${kb(run.input.length)} of text in · no audio</span>
+    </div>
+    ${run.results.length > 1 ? `<div class="race">${recapRaceHtml(run.results, elapsed)}</div>` : ""}
+    <div class="recap-cols">${run.results.map(recapCardHtml).join("")}</div>
+    <details class="recap-input"><summary class="mono">The exact text ${run.results.length > 1 ? "both models" : "the model"} got</summary><pre class="mono">${esc(run.input)}</pre></details>`;
+}
+
+function showRecapRun(run, past = false) {
+  const li = document.createElement("li");
+  li.className = `recap-run${past ? " is-past" : ""}`;
+  li.innerHTML = recapRunHtml(run);
+  $("recaps").prepend(li);
+  while ($("recaps").children.length > 6) $("recaps").lastElementChild.remove();
+  return li;
+}
+
+async function runRecap(trigger = "manual") {
+  if (recapBusy || !optRecap.value) return;
+  const input = buildRecapInput(memory.data);
+  if (!input || (input.seconds < 20 && !input.entries)) {
+    if (trigger === "manual") setRecapStatus("Not enough in memory yet. Listen for a bit first.", true);
+    return;
+  }
+  const ids = optRecap.value === "both" ? recapProviders.filter((p) => p.available).map((p) => p.id) : [optRecap.value];
+  recapBusy = true;
+  lastRecapAt = Date.now();
+  $("recap-btn").disabled = true;
+  $("wire-recap").textContent = input.text;
+  setRecapStatus(`sent ${kb(input.text.length)} of text${ids.length > 1 ? " to both" : ""}…`);
+
+  const run = {
+    t: Date.now(),
+    trigger,
+    from: input.from,
+    input: input.text,
+    results: ids.map((id) => {
+      const p = recapProviders.find((x) => x.id === id);
+      return { provider: id, model: p?.model ?? id, where: p?.where ?? "cloud", pending: true };
+    }),
+  };
+  const li = showRecapRun(run);
+  const t0 = performance.now();
+  const timer = setInterval(() => {
+    const race = li.querySelector(".race");
+    if (race) race.innerHTML = recapRaceHtml(run.results, performance.now() - t0);
+  }, 100);
+
+  await Promise.all(
+    ids.map(async (id, i) => {
+      try {
+        const res = await summarize(input.text, id);
+        run.results[i] = { ...run.results[i], ...res, pending: false, ms: Math.round(performance.now() - t0) };
+        ladder.set(`recap-${id}`, res.latencyMs);
+      } catch (err) {
+        console.error(err);
+        run.results[i] = { ...run.results[i], pending: false, error: err.code || err.message, ms: Math.round(performance.now() - t0) };
+        if (id === "ollama") refreshRecapProviders();
+      }
+      const wasOpen = li.querySelector(".recap-input")?.open;
+      li.innerHTML = recapRunHtml(run, performance.now() - t0);
+      if (wasOpen) li.querySelector(".recap-input").open = true;
+    }),
+  );
+  clearInterval(timer);
+
+  const ok = run.results.filter((r) => r.result);
+  $("mm-recap-model").textContent = run.results.map((r) => r.model).join(" / ");
+  $("mm-recap-where").textContent = run.results.map((r) => r.where).join(" / ");
+  $("mm-recap").textContent = run.results.map((r) => (r.latencyMs ? secs(r.latencyMs) : "failed")).join(" / ");
+  $("wire-recap").textContent = `${input.text}\n\n── answers ──\n${JSON.stringify(run.results, null, 2)}`;
+  if (ok.length) {
+    memory.recap(run);
+    const feed = $("feed");
+    feed.querySelector(".feed-empty")?.remove();
+    const item = document.createElement("li");
+    item.className = "feed-item kind-recap";
+    item.innerHTML = `<div class="feed-meta mono"><span>${clock(run.t)}</span><span class="feed-why">recap</span>
+      <span class="feed-model ${ok[0].where === "local" ? "is-local" : ""}">${esc(ok[0].model)}</span></div>
+      <p class="feed-text">📝 <a href="#memory">${esc(ok[0].result.headline)}</a></p>`;
+    feed.prepend(item);
+    setRecapStatus(`done in ${secs(Math.max(...run.results.map((r) => r.ms)))}`);
+  } else {
+    setRecapStatus("no recap this time", true);
+  }
+  recapBusy = false;
+  $("recap-btn").disabled = !optRecap.value;
+}
+
+/** Ear mode: a recap every 10 minutes while live, if anything new was heard since the last one. */
+function maybeAutoRecap() {
+  if (state !== "live" || !optEar.checked || !optAutoRecap.checked || recapBusy || !optRecap.value) return;
+  const since = Math.max(lastRecapAt, sessionStart);
+  if (Date.now() - since < AUTO_RECAP_MS) return;
+  const fresh = memory.data.ticks.filter((t) => t.t > since && t.src && t.src !== "quiet_room").length;
+  if (fresh < 30) {
+    lastRecapAt = Date.now(); // mostly quiet: wait another 10 min
+    return;
+  }
+  runRecap("auto");
+}
+
+$("recap-btn").addEventListener("click", () => runRecap("manual"));
+optRecap.addEventListener("change", () => localStorage.setItem(RECAP_KEY, optRecap.value));
+optRecap.addEventListener("focus", refreshRecapProviders);
+optAutoRecap.checked = localStorage.getItem(AUTO_RECAP_KEY) === "1";
+optAutoRecap.addEventListener("change", () => localStorage.setItem(AUTO_RECAP_KEY, optAutoRecap.checked ? "1" : "0"));
+for (const run of (memory.data.recaps ?? []).slice(-6)) showRecapRun(run, true);
 
 // ── Start / stop ────────────────────────────────────────────────────────────
 async function start(source) {
@@ -588,6 +816,8 @@ getHealth()
     const saved = localStorage.getItem(PROVIDER_KEY);
     optProvider.value = providers.some((p) => p.id === saved) ? saved : (h.defaultListenProvider ?? providers[0]?.id ?? "");
     renderProvider();
+    recapProviders = h.summaryProviders ?? [];
+    renderRecapOptions();
   })
   .catch(() => toast("Can't reach the API server"));
 

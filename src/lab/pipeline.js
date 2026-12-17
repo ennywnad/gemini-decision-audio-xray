@@ -110,6 +110,8 @@ const LAB_LADDER = [
   { id: "fast", label: "Decisions API (upstream)", cls: "lane-fast" },
   { id: "fastE2E", label: "Fast lane end-to-end", cls: "lane-fast" },
   { id: "slow", label: "Slow lane (upstream)", cls: "lane-slow" },
+  { id: "recap-gemini", label: "Recap · Gemini (cloud)", cls: "lane-slow" },
+  { id: "recap-ollama", label: "Recap · Ollama (local)", cls: "lane-local" },
 ];
 
 export function mountLadder(root, rows = LAB_LADDER) {
@@ -123,7 +125,7 @@ export function mountLadder(root, rows = LAB_LADDER) {
     .join("");
   const MIN = 0.1,
     MAX = 10000; // ms
-  const pos = (ms) => (Math.log10(Math.max(MIN, ms)) - Math.log10(MIN)) / (Math.log10(MAX) - Math.log10(MIN));
+  const pos = (ms) => Math.min(1, (Math.log10(Math.max(MIN, ms)) - Math.log10(MIN)) / (Math.log10(MAX) - Math.log10(MIN)));
   return {
     set(id, ms) {
       const row = root.querySelector(`[data-id="${id}"]`);

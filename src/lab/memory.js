@@ -13,7 +13,7 @@ const STOPWORDS = new Set(
     "all out if one get got go about how did does").split(" "),
 );
 
-const empty = () => ({ ticks: [], heard: [] });
+const empty = () => ({ ticks: [], heard: [], recaps: [] });
 
 export function createMemory() {
   let m = empty();
@@ -70,6 +70,13 @@ export function createMemory() {
       if (m.heard.length > 400) m.heard.splice(0, m.heard.length - 400);
       dirty = true;
       return entry;
+    },
+
+    /** A "what happened?" recap (one per provider when compared). */
+    recap(entry) {
+      m.recaps.push(entry);
+      if (m.recaps.length > 30) m.recaps.splice(0, m.recaps.length - 30);
+      dirty = true;
     },
 
     clear() {

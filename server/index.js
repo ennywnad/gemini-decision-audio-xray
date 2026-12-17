@@ -63,6 +63,7 @@ function checkAccess(req, res) {
 app.get("/api/health", async (_req, res) => {
   res.json({
     birdnet: await birdnetStatus(),
+    summaryProviders: await summaryProviders(),
     ok: true,
     model: MODEL,
     listenModel: LISTEN_MODEL,
@@ -256,6 +257,168 @@ app.post("/api/listen", async (req, res) => {
       provider,
       latencyMs,
       error: err?.cause?.code === "ECONNREFUSED" ? "local_transcriber_unreachable" : err?.message || "upstream_error",
+    });
+  }
+});
+
+// ── Lab recap: "what happened?" from the memory digest (text only) ──────────
+// The browser condenses its 30-minute memory into a few KB of text (minute-by-minute fast-lane
+// tallies plus timestamped transcripts). No audio is sent, so a local LLM can do this as well as a
+// cloud one: the same input goes to whichever provider is picked.
+const SUMMARY_SCHEMA = {
+  type: "object",
+  properties: {
+    headline: { type: "string", description: "The gist in at most 10 words, e.g. 'Quiet afternoon, then a singalong'." },
+    recap: {
+      type: "string",
+      description: "2 to 4 plain sentences on what happened, in time order, with clock times for notable moments.",
+    },
+    moments: {
+      type: "array",
+      maxItems: 4,
+      items: {
+        type: "object",
+        properties: {
+          time: { type: "string", description: "Clock time as written in the log, e.g. '6:10 PM'." },
+          what: { type: "string", description: "What happened then (max 12 words)." },
+        },
+        required: ["time", "what"],
+      },
+      description: "Up to 4 notable moments, in time order. Empty if nothing stood out.",
+    },
+  },
+  required: ["headline", "recap", "moments"],
+};
+
+const SUMMARY_PROMPT = `You are summarizing what a home listening device heard over the last half hour.
+Below is its log: minute-by-minute tallies from an audio classifier (what made the sound, whose voice,
+speaking or singing, mood, musical key) and timestamped transcripts of words and lyrics.
+Write a short, friendly recap for the person who lives there.
+- Only state what the log supports. Never invent words, names or events.
+- Voice types ("child", "adult (fem.)") are guesses about how a voice sounds; don't name people.
+- Use the log's clock times. Round long stretches ("about 10 minutes of talking").
+- If the log is mostly silence, say so briefly.
+- No greeting, no sign-off, third person, at most 4 sentences in the recap.`;
+
+/** Model text → JSON, or a clear error instead of a JSON.parse stack. */
+function parseSummary(text, who) {
+  try {
+    return JSON.parse(text || "null");
+  } catch {
+    throw new HttpError(502, { error: `${who}_bad_json` });
+  }
+}
+
+const SUMMARY_MODEL = process.env.SUMMARY_MODEL || LISTEN_MODEL;
+const OLLAMA_URL = (process.env.OLLAMA_URL || "").replace(/\/$/, "");
+const OLLAMA_MODEL = process.env.OLLAMA_MODEL || "qwen3.6:35b-a3b"; // MoE, ~3B active: fast on a Mac
+const MAX_SUMMARY_INPUT = 24_000; // characters; the browser sends ~2–8 KB
+
+let ollamaCache = { at: 0, value: null };
+async function ollamaStatus() {
+  if (!OLLAMA_URL) return { available: false, reason: "not_configured" };
+  if (Date.now() - ollamaCache.at < 15_000) return ollamaCache.value;
+  let value;
+  try {
+    const r = await fetch(`${OLLAMA_URL}/api/tags`, { signal: AbortSignal.timeout(1500) });
+    const names = ((await r.json()).models ?? []).map((m) => m.name);
+    const has = names.includes(OLLAMA_MODEL) || names.includes(`${OLLAMA_MODEL}:latest`);
+    value = has ? { available: true } : { available: false, reason: "model_not_pulled" };
+  } catch {
+    value = { available: false, reason: "unreachable" };
+  }
+  ollamaCache = { at: Date.now(), value };
+  return value;
+}
+
+async function summaryProviders() {
+  const out = [];
+  if (API_KEY) out.push({ id: "gemini", model: SUMMARY_MODEL, where: "cloud", available: true });
+  if (OLLAMA_URL) out.push({ id: "ollama", model: OLLAMA_MODEL, where: "local", ...(await ollamaStatus()) });
+  return out;
+}
+
+async function summarizeWithGemini(input) {
+  const result = await ai.models.generateContent({
+    model: SUMMARY_MODEL,
+    contents: [{ role: "user", parts: [{ text: `${SUMMARY_PROMPT}\n\n${input}` }] }],
+    config: {
+      responseMimeType: "application/json",
+      responseJsonSchema: SUMMARY_SCHEMA,
+      temperature: 0.3,
+      thinkingConfig: { thinkingBudget: 0 },
+    },
+  });
+  const u = result.usageMetadata ?? {};
+  return {
+    model: SUMMARY_MODEL,
+    result: parseSummary(result.text, "gemini"),
+    tokens: { input: u.promptTokenCount ?? null, output: u.candidatesTokenCount ?? null },
+  };
+}
+
+async function summarizeWithOllama(input) {
+  const r = await fetch(`${OLLAMA_URL}/api/chat`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: OLLAMA_MODEL,
+      messages: [
+        { role: "system", content: SUMMARY_PROMPT },
+        { role: "user", content: input },
+      ],
+      format: SUMMARY_SCHEMA,
+      stream: false,
+      think: false,
+      keep_alive: "15m", // auto-recaps come every 10 min; keep the model loaded between them
+      options: { temperature: 0.3, num_ctx: 8192 },
+    }),
+    signal: AbortSignal.timeout(180_000), // a cold load of a 20 GB model takes a while
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new HttpError(502, { error: data.error ? `ollama: ${data.error}` : `ollama_${r.status}` });
+  return {
+    model: OLLAMA_MODEL,
+    result: parseSummary(data.message?.content, "ollama"),
+    tokens: { input: data.prompt_eval_count ?? null, output: data.eval_count ?? null },
+    // Ollama reports where the time went; a cold start shows up as loadMs.
+    timing: {
+      loadMs: Math.round((data.load_duration ?? 0) / 1e6),
+      promptMs: Math.round((data.prompt_eval_duration ?? 0) / 1e6),
+      genMs: Math.round((data.eval_duration ?? 0) / 1e6),
+    },
+  };
+}
+
+app.post("/api/summary", async (req, res) => {
+  if (!checkAccess(req, res)) return;
+  if (rateLimited(req.ip)) return res.status(429).json({ error: "rate_limited" });
+  const { input, provider = API_KEY ? "gemini" : "ollama" } = req.body || {};
+  if (typeof input !== "string" || !input.trim() || input.length > MAX_SUMMARY_INPUT) {
+    return res.status(400).json({ error: "invalid_input" });
+  }
+  if (provider === "gemini" && !ai) return res.status(500).json({ error: "server_missing_api_key" });
+  if (provider === "ollama") {
+    const st = await ollamaStatus();
+    if (!st.available) return res.status(503).json({ provider, error: `ollama_${st.reason}` });
+  }
+  if (provider !== "gemini" && provider !== "ollama") return res.status(400).json({ error: "unknown_provider" });
+
+  const t0 = performance.now();
+  try {
+    const out = provider === "ollama" ? await summarizeWithOllama(input) : await summarizeWithGemini(input);
+    if (!out.result?.recap) throw new HttpError(502, { error: "empty_summary" });
+    res.json({ provider, where: provider === "ollama" ? "local" : "cloud", latencyMs: Math.round(performance.now() - t0), inputChars: input.length, ...out });
+  } catch (err) {
+    const latencyMs = Math.round(performance.now() - t0);
+    if (err instanceof HttpError) return res.status(err.status).json({ provider, latencyMs, ...err.body });
+    if (provider === "ollama") ollamaCache.at = 0; // re-check reachability next time
+    const status = err?.statusCode ?? err?.status ?? 502;
+    console.error(`Summary (${provider}) error:`, status, err?.message || err);
+    res.status(status >= 400 && status < 600 ? status : 502).json({
+      provider,
+      latencyMs,
+      error: err?.cause?.code === "ECONNREFUSED" ? "ollama_unreachable" : err?.message || "upstream_error",
     });
   }
 });

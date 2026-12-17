@@ -44,6 +44,9 @@ export const analyzeChunk = (seq, audioB64, signal, mode = "xray") => {
   return post(endpoint, { seq, audio: audioB64, mimeType: "audio/wav", mode }, signal);
 };
 
+/** Lab recap: a text-only summary of the memory log. provider: "gemini" | "ollama". */
+export const summarize = (input, provider, signal) => post("/api/summary", { input, provider }, signal);
+
 /** Lab "listen" lane: generative transcription / bird ID of a longer, gated segment. */
 export const listenSegment = (seq, audioB64, context, provider, signal) =>
   post("/api/listen", { seq, audio: audioB64, context, provider }, signal);

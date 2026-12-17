@@ -30,6 +30,9 @@ A copy of X-Ray to iterate on. It shows **which engine does what**, with one cap
 - **Cascade gate:** a segment goes to the slow lane only if the fast lane heard words, singing or music. Silence and noise are never sent.
 - **Math vs model:** the edge key's major/minor and in-tune % are shown next to the Decisions model's answers.
 - **Memory:** a 30-minute timeline, digest, word counter and bird list, saved in `localStorage`.
+- **📝 What happened?** writes a short recap of that memory (`/api/summary`). It sends **text only**: minute-by-minute
+  tallies plus the words heard, about 1–3 KB. Gemini or a local model through Ollama can write it; pick *both* to
+  compare them on the same input, with a response-time race. Optional: a recap every 10 minutes in Ear mode.
 - **How it works:** a live pipeline diagram, a model map, a latency ladder, and the raw questions and responses.
 - **↺ Reset** (tap twice) clears the page and its memory **without stopping the mic**. The server keeps no session
   state, so nothing needs restarting. Stopping and starting the mic keeps your history, so you can resume.
@@ -46,6 +49,17 @@ whisper-server -m ggml-base.en.bin --port 8178 --inference-path /v1/audio/transc
 
 Then set `LOCAL_TRANSCRIBE_URL=http://127.0.0.1:8178/v1/audio/transcriptions` in `.env`. A "🏠" option appears in the
 Lab's *Slow lane* picker. The local lane returns words only.
+
+### Local recaps (Ollama)
+
+Run the Ollama app (or `ollama serve`, but not both: two servers each load their own copy of the model), then:
+
+```bash
+ollama pull qwen3.6:35b-a3b   # MoE with ~3B active parameters: ~5 s per recap on an M-series Mac
+```
+
+Set `OLLAMA_URL=http://127.0.0.1:11434` in `.env` (and `OLLAMA_MODEL` to use another model). On a 48 GB Mac, the
+dense `gemma4:31b` took over a minute per recap; the MoE model took about 5 s once loaded.
 
 ## 🐦 Bird Ear (`/birds.html` or `/birds`)
 
