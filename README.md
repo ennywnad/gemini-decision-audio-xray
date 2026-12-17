@@ -54,11 +54,17 @@ The same three-lane pattern, tuned for birds:
 - **Edge:** a live spectrogram (0–11 kHz) and a DSP chirp detector (a loud, narrow peak at 1.5–10 kHz).
 - **Fast:** 6 Decisions questions every second (`BIRD_QUESTIONS`): bird present, family, song/call/alarm, how many,
   ID quality, background.
-- **Slow:** `/api/bird-id` (Gemini) returns species, scientific name, alternatives, a sound description and an ID tip.
-  It runs **only when the fast lane hears a bird** (adjustable threshold). It's given your location and the month.
-- Each hearing has a ▶ replay of the 6 s clip that was sent. Medium/high-confidence IDs that passed the gate go on a
-  life list saved in the browser. **🔎 Identify now** forces the last 6 s through; forced IDs are shown but kept off
-  the life list.
+- **Slow:** `/api/bird-id` runs **only when the fast lane hears a bird** (adjustable threshold). With the BirdNET
+  container running, BirdNET 3.0 names the species from the 32 kHz clip, filtered to what lives at your ZIP code this
+  week, and Gemini adds a sound description and an ID tip. Without it, Gemini does the whole job. The answer is
+  streamed: BirdNET's species shows in ~0.1 s, and each card shows a small race of when the species and Gemini's
+  words reached the screen.
+- Each hearing has ▶ replay and ▶ ½ speed (an octave lower, so high songs are easy to hear). IDs with a BirdNET score
+  of 0.5 or more go on a life list saved in the browser. **🔎 Identify now** forces the last 6 s through; forced IDs
+  are shown but kept off the life list.
+- Why BirdNET: Gemini resamples audio to 16 kHz, so it can't hear above 8 kHz, where kinglets, waxwings and many
+  warblers sing. On five such recordings Gemini named the right bird 0 times out of 20 tries; BirdNET got 3 of 5.
+  Details in [the roadmap](docs/plans/2026-12-16-listening-roadmap.md).
 - Why the gate matters: a synthetic whistle scored `bird_present = 0.11` on the Decisions API, but the generative
   model alone confidently named a species. The cascade keeps those guesses out.
 
@@ -72,6 +78,21 @@ npm run dev
 
 Open `https://localhost:5173`. To test on a phone on the same Wi-Fi, use the `Network:` URL Vite prints and accept the
 self-signed certificate (mic access requires HTTPS).
+
+### BirdNET for Bird Ear (Docker)
+
+BirdNET runs in a container next to the dev server. On a Mac, [Colima](https://github.com/abiosoft/colima) is a light
+way to run Docker (`brew install colima docker docker-compose docker-buildx`, then `colima start`).
+
+```bash
+docker compose up -d birdnet     # first build ~3 min: installs birdnet, bakes in the models and US ZIP centroids
+docker compose logs -f birdnet   # "BirdNET 3.0 ready"
+echo 'BIRDNET_URL=http://127.0.0.1:8790' >> .env   # then restart npm run dev
+```
+
+Enter a ZIP code in Bird Ear's 📍 field; it's looked up inside the container, never sent anywhere else. The image is
+~1.8 GB and the container uses ~500 MB of RAM. `docker compose down` stops it. BirdNET 3.0 models are Apache-2.0
+with the BirdNET team's acceptable use policy.
 
 ## Deploy to Cloud Run
 

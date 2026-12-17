@@ -48,6 +48,46 @@ export const analyzeChunk = (seq, audioB64, signal, mode = "xray") => {
 export const listenSegment = (seq, audioB64, context, provider, signal) =>
   post("/api/listen", { seq, audio: audioB64, context, provider }, signal);
 
-/** Bird Ear slow lane: species ID of a gated segment. */
-export const identifyBird = (seq, audioB64, { region, hint } = {}, signal) =>
-  post("/api/bird-id", { seq, audio: audioB64, region, hint }, signal);
+/**
+ * Bird Ear slow lane: species ID of a gated segment, streamed. provider: "both" | "birdnet" | "gemini".
+ * The server answers in NDJSON: onEvent gets a {type: "birdnet"} event as soon as BirdNET has a species,
+ * then the promise resolves with the {type: "final"} event once Gemini is done.
+ */
+export async function identifyBird(seq, audioB64, { region, hint, provider } = {}, signal, onEvent) {
+  const res = await fetch("/api/bird-id", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-access-code": accessCode.get() },
+    body: JSON.stringify({ seq, audio: audioB64, region, hint, provider, stream: true }),
+    signal,
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new ApiError(res.status, data?.error || `http_${res.status}`);
+  }
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buf = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += value;
+    let nl;
+    while ((nl = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (!line) continue;
+      const ev = JSON.parse(line);
+      if (ev.type === "final") return ev;
+      if (ev.type === "error") throw new ApiError(ev.status ?? 502, ev.error || "stream_error");
+      onEvent?.(ev);
+    }
+  }
+  throw new ApiError(502, "stream_ended_early");
+}
+
+/** ZIP code or "lat, lon" → coordinates + species BirdNET expects there this week. */
+export async function locateBirdPlace(q) {
+  const res = await fetch(`/api/bird-location?q=${encodeURIComponent(q)}`, { headers: { "x-access-code": accessCode.get() } });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError(res.status, data?.error || `http_${res.status}`);
+  return data;
+}

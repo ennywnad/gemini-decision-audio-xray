@@ -1,10 +1,21 @@
 // Bird Ear: one capture, three lanes.
 //   edge → src/birds/spectrogram.js  (FFT spectrogram + chirp detector, in browser)
 //   fast → src/live-loop.js          (Decisions API, 6 bird questions, 1 Hz)
-//   slow → src/lab/listen-loop.js    (species ID via /api/bird-id, only when the fast lane hears a bird)
+//   slow → src/lab/listen-loop.js    (species ID via /api/bird-id, only when the fast lane hears a bird:
+//                                     BirdNET in a local Docker container, then Gemini for the words)
+//
+// The worklet emits 16 kHz for the fast lane and 32 kHz for the slow lane's segments. Gemini
+// resamples everything to 16 kHz (a 32 kHz upload costs the same tokens and a 12 kHz tone scores
+// like silence), so Gemini-only mode uploads 16 kHz. BirdNET 3.0 runs at 32 kHz and hears up to
+// 15 kHz, so when it's in use the 32 kHz segment is sent and the server makes Gemini's 16 kHz copy.
+// Sending the 32 kHz audio slowed to half speed was tried too: Gemini then heard the high birds
+// but named the wrong species with high confidence. See docs/plans/2026-12-16-listening-roadmap.md.
 
-import { getHealth, checkAccessCode, accessCode, identifyBird } from "./api.js";
-import { startCapture, canShareTab } from "./audio/mic.js";
+const HI_RATE = 32000;
+
+import { getHealth, checkAccessCode, accessCode, identifyBird, locateBirdPlace } from "./api.js";
+import { startCapture, canShareTab, SAMPLE_RATE } from "./audio/mic.js";
+import { encodeWav, downsamplePcm } from "./audio/wav.js";
 import { LiveLoop } from "./live-loop.js";
 import { mountCards } from "./ui/cards.js";
 import { mountHud } from "./ui/hud.js";
@@ -39,7 +50,7 @@ const BIRD_LANES = [
     title: "Fast lane",
     cadence: "1×/s · 3 s sliding window · ≤2 in flight",
     nodes: [
-      { id: "worklet", name: "AudioWorklet", engine: "→ 16 kHz mono", desc: "Downsample off the main thread." },
+      { id: "worklet", name: "AudioWorklet", engine: "→ 16 + 32 kHz mono", desc: "Downsample off the main thread: 16 kHz here, 32 kHz for the slow lane." },
       { id: "wav", name: "Ring → WAV", engine: "3 s · base64", desc: "Latest 3 s, encoded for JSON." },
       { id: "proxy", name: "/api/birds", engine: "Express proxy", desc: "Holds the key, rate-limits, times upstream." },
       { id: "model", name: "Decisions API", engine: "gemini-decision-1", desc: "6 bird questions, 1 call, calibrated probabilities.", model: true },
@@ -51,10 +62,11 @@ const BIRD_LANES = [
     title: "Slow lane",
     cadence: `every ${SEGMENT_SECONDS} s · only if bird ≥ threshold`,
     nodes: [
-      { id: "seg", name: "Segment buffer", engine: `Int16 · ${SEGMENT_SECONDS} s`, desc: "Non-overlapping chunks, kept for replay." },
+      { id: "seg", name: "Segment buffer", engine: `Int16 · ${SEGMENT_SECONDS} s · 32 kHz`, desc: "Non-overlapping chunks, kept at 32 kHz for replay. Sent at 16 kHz: the model can't use more." },
       { id: "gate", name: "Cascade gate", engine: "bird ≥ threshold", desc: "Also passes the family as a hint." },
-      { id: "proxy", name: "/api/bird-id", engine: "Express proxy", desc: "Adds place + month to the prompt." },
-      { id: "model", name: "Species ID", engine: "gemini-flash-latest", desc: "Species, alternatives, sound description, tip, as JSON.", model: true },
+      { id: "proxy", name: "/api/bird-id", engine: "Express proxy", desc: "Resolves the ZIP, runs BirdNET, then asks Gemini with BirdNET's scores." },
+      { id: "bn", name: "BirdNET", engine: "BirdNET 3.0 · Docker", desc: "Local classifier at 32 kHz, filtered to the species expected at your ZIP this week.", model: true },
+      { id: "model", name: "Gemini", engine: "gemini-flash-latest", desc: "Sound description and ID tip; the species too if BirdNET is off.", model: true },
       { id: "life", name: "Life list", engine: "localStorage", desc: "Counts, first and last heard." },
     ],
   },
@@ -68,7 +80,8 @@ const ladder = mountLadder($("ladder"), [
   { id: "edge", label: "Spectrogram (per frame)", cls: "lane-edge" },
   { id: "fast", label: "Decisions API (upstream)", cls: "lane-fast" },
   { id: "fastE2E", label: "Fast lane end-to-end", cls: "lane-fast" },
-  { id: "slow", label: "Species ID (upstream)", cls: "lane-slow" },
+  { id: "bn", label: "BirdNET → species on screen", cls: "lane-local" },
+  { id: "slow", label: "Gemini → words on screen", cls: "lane-slow" },
 ]);
 
 if (canShareTab()) tabBtn.hidden = false;
@@ -77,6 +90,7 @@ if (canShareTab()) tabBtn.hidden = false;
 const LIFE_KEY = "audio-xray:bird-life:v1";
 const REGION_KEY = "audio-xray:bird-region";
 const THRESH_KEY = "audio-xray:bird-threshold";
+const PROVIDER_KEY = "audio-xray:bird-provider";
 const loadLife = () => {
   try {
     return { species: {}, hearings: [], ...JSON.parse(localStorage.getItem(LIFE_KEY) || "{}") };
@@ -87,6 +101,9 @@ const loadLife = () => {
 let life = loadLife();
 const saveLife = () => localStorage.setItem(LIFE_KEY, JSON.stringify(life));
 const clips = new Map(); // seq → blob URL (this session only)
+// seq → client-side timing of one species ID: when it was sent, when BirdNET's species arrived
+// (first), when Gemini's words arrived (done). Times in ms since sent, measured in this browser.
+const timing = new Map();
 
 // ── Session state ───────────────────────────────────────────────────────────
 let state = "idle";
@@ -97,6 +114,7 @@ let spec = null;
 let listen = null;
 let wakeLock = null;
 let accessRequired = false;
+let birdnet = null; // /api/health → birdnet status
 let sessionStart = 0;
 let skipped = 0;
 let sent = 0;
@@ -141,6 +159,7 @@ const clock = (t) => new Date(t).toLocaleTimeString([], { hour: "numeric", minut
 const day = (t) => new Date(t).toLocaleDateString([], { month: "short", day: "numeric" });
 const kb = (n) => `${(n / 1024).toFixed(0)} KB`;
 const threshold = () => Number($("opt-threshold").value);
+const provider = () => (birdnet?.available ? $("opt-provider").value : "gemini");
 const wiki = (q) => `https://en.wikipedia.org/wiki/Special:Search?search=${encodeURIComponent(q)}`;
 
 async function ensureAccess() {
@@ -158,7 +177,31 @@ async function ensureAccess() {
 
 // ── Options ─────────────────────────────────────────────────────────────────
 $("opt-region").value = localStorage.getItem(REGION_KEY) || "";
-$("opt-region").addEventListener("change", (e) => localStorage.setItem(REGION_KEY, e.target.value.trim()));
+$("opt-region").addEventListener("change", (e) => {
+  localStorage.setItem(REGION_KEY, e.target.value.trim());
+  showPlace();
+});
+$("opt-provider").value = localStorage.getItem(PROVIDER_KEY) || "both";
+$("opt-provider").addEventListener("change", (e) => localStorage.setItem(PROVIDER_KEY, e.target.value));
+
+/** Shows what BirdNET makes of the 📍 field: coordinates and how many species it expects there. */
+async function showPlace() {
+  const el = $("opt-region-info");
+  const q = $("opt-region").value.trim();
+  el.className = "region-info";
+  if (!birdnet?.available || !q) {
+    el.textContent = birdnet?.available ? "no ZIP: BirdNET won't filter by location" : "";
+    return;
+  }
+  el.textContent = "…";
+  try {
+    const p = await locateBirdPlace(q);
+    el.textContent = `${p.lat.toFixed(2)}, ${p.lon.toFixed(2)} · ${p.expectedSpecies} species expected this week`;
+  } catch (err) {
+    el.className = "region-info is-bad";
+    el.textContent = err.status === 404 ? "unknown ZIP: BirdNET won't filter by location" : "couldn't check the ZIP";
+  }
+}
 $("opt-threshold").value = localStorage.getItem(THRESH_KEY) || "0.5";
 const showThreshold = () => ($("opt-threshold-val").textContent = threshold().toFixed(2));
 showThreshold();
@@ -237,7 +280,7 @@ function onFastResult(res) {
   renderAgreement();
 
   const tokens = res.usage?.total_input_tokens ?? res.usage?.total_tokens;
-  pipeline.set("fast.worklet", `${((capture?.analyser.context.sampleRate ?? 48000) / 1000).toFixed(1)} → 16 kHz`);
+  pipeline.set("fast.worklet", `${((capture?.analyser.context.sampleRate ?? 48000) / 1000).toFixed(1)} → 16 + ${((capture?.hiRate ?? HI_RATE) / 1000).toFixed(0)} kHz`);
   pipeline.set("fast.wav", `${res.windowSeconds.toFixed(1)} s · ${kb(44 + res.windowSeconds * 32000)}`);
   pipeline.set("fast.proxy", `e2e ${res.roundTripMs} ms (+${Math.max(0, res.roundTripMs - res.latencyMs)})`);
   pipeline.set("fast.model", `${res.latencyMs} ms${tokens ? ` · ${tokens} tok` : ""}`);
@@ -256,12 +299,18 @@ function onFastResult(res) {
 }
 
 // ── Slow lane ───────────────────────────────────────────────────────────────
-function onSlowSend({ seq, reason, wav }) {
+/** BirdNET gets the full 32 kHz. Gemini alone gets 16 kHz: it resamples to that anyway. */
+const encodeForModel = (pcm, rate) =>
+  provider() === "gemini" ? encodeWav(downsamplePcm(pcm, rate, SAMPLE_RATE), SAMPLE_RATE) : encodeWav(pcm, rate);
+
+function onSlowSend({ seq, reason, wav, wavBytes }) {
   sent++;
+  timing.set(seq, { reason, t: Date.now(), provider: provider(), sent: 0, first: null, done: null, live: true });
+  pipeline.set("slow.seg", `${kb(wavBytes)} sent · ${provider() === "gemini" ? "16" : "32"} kHz`);
   blink("light-slow");
   clips.set(seq, URL.createObjectURL(new Blob([wav], { type: "audio/wav" })));
-  pipeline.flow("slow", ["seg", "gate", "proxy", "model"]);
-  pipeline.state("slow.model", "is-busy", true);
+  pipeline.flow("slow", provider() === "gemini" ? ["seg", "gate", "proxy", "model"] : ["seg", "gate", "proxy", "bn", "model"]);
+  pipeline.state("slow.model", "is-busy", provider() !== "birdnet");
   pipeline.set("slow.gate", `${sent} sent · ${gated} gated`);
   $("seg-gate").textContent = `gate open: ${reason}`;
   const list = $("hearings");
@@ -280,19 +329,15 @@ function onSlowSkip(reason) {
   $("seg-gate").textContent = `gate closed: ${reason}`;
 }
 
-function onSlowResult(res) {
-  pipeline.state("slow.model", "is-busy", false);
-  pipeline.flow("slow", ["model", "proxy", "life"]);
-  pipeline.set("slow.model", `${(res.latencyMs / 1000).toFixed(1)} s${res.usage?.totalTokenCount ? ` · ${res.usage.totalTokenCount} tok` : ""}`);
-  ladder.set("slow", res.latencyMs);
-  $("mm-slow").textContent = `${(res.latencyMs / 1000).toFixed(1)} s`;
-  $("wire-slow").textContent = JSON.stringify(res, null, 2);
-
+/** One hearing from a server answer: the BirdNET-only partial or the final one. */
+function buildHearing(res, tm) {
+  const bn = res.birdnet;
   const r = res.result ?? {};
-  const hearing = {
-    t: res.segmentEndedAt ?? Date.now(),
+  const gs = res.gemini?.result?.species;
+  return {
+    t: tm?.t ?? Date.now(),
     seq: res.seq,
-    reason: res.reason,
+    reason: tm?.reason ?? res.reason,
     heard: Boolean(r.bird_heard && r.species),
     species: r.species,
     sci: r.scientific_name,
@@ -300,13 +345,57 @@ function onSlowResult(res) {
     alts: r.alternatives ?? [],
     desc: r.sound_description,
     tip: r.tip,
-    ms: res.latencyMs,
+    ms: tm?.done ?? tm?.first ?? res.latencyMs,
+    provider: res.provider,
+    source: res.source,
+    bn: bn ? { top: bn.detections.slice(0, 3), oor: bn.outOfRange.map((d) => d.species), filtered: bn.location != null } : null,
+    // Gemini named a different bird than BirdNET: worth showing, not worth trusting.
+    gAlt: res.source === "birdnet" && gs && gs.toLowerCase() !== String(r.species).toLowerCase() ? gs : "",
+    lifeOk: res.lifeListOk ?? (r.confidence === "medium" || r.confidence === "high"),
     // Forced past the gate: the classifier never agreed there was a bird, so don't trust it for the life list.
-    forced: res.reason === "manual" && !(lastModelBird >= threshold()),
+    forced: (tm?.reason ?? res.reason) === "manual" && !(lastModelBird >= threshold()),
+    pending: Boolean(res.geminiPending),
+    timing: tm ? { first: tm.first, done: tm.done, provider: res.provider } : null,
   };
+}
+
+function showBirdnetStats(bn, tm) {
+  pipeline.set("slow.bn", bn ? `${bn.inferMs} ms · ${bn.detections[0] ? `top ${bn.detections[0].confidence.toFixed(2)}` : "no match"}` : "off");
+  if (bn && tm?.first != null) {
+    ladder.set("bn", tm.first);
+    $("mm-bn").textContent = `${Math.round(tm.first)} ms`;
+  }
+}
+
+/** BirdNET's species arrived; Gemini may still be writing. Show it now. */
+function onSlowPartial(ev, tm) {
+  pipeline.flow("slow", ["bn", "proxy"]);
+  showBirdnetStats(ev.birdnet, tm);
+  $("wire-slow").textContent = JSON.stringify(ev, null, 2);
+  const li = document.querySelector(`.hearing[data-seq="${ev.seq}"]`);
+  if (li) fillHearing(li, buildHearing(ev, tm));
+}
+
+function onSlowResult(res) {
+  const tm = timing.get(res.seq);
+  if (tm) tm.live = false;
+  pipeline.state("slow.model", "is-busy", false);
+  pipeline.flow("slow", ["model", "proxy", "life"]);
+  const g = res.gemini;
+  showBirdnetStats(res.birdnet, tm);
+  if (res.birdnetError) pipeline.set("slow.bn", `⚠ ${res.birdnetError}`);
+  pipeline.set("slow.model", g ? `${(g.latencyMs / 1000).toFixed(1)} s${g.usage?.totalTokenCount ? ` · ${g.usage.totalTokenCount} tok` : ""}` : "skipped");
+  if (g && tm?.done != null) {
+    ladder.set("slow", tm.done);
+    $("mm-slow").textContent = `${(tm.done / 1000).toFixed(1)} s`;
+  }
+  $("wire-slow").textContent = JSON.stringify(res, null, 2);
+
+  const hearing = buildHearing(res, tm);
+  hearing.pending = false;
   life.hearings.push(hearing);
   if (life.hearings.length > 60) life.hearings.splice(0, life.hearings.length - 60);
-  if (hearing.heard && !hearing.forced && hearing.conf !== "none" && hearing.conf !== "low") {
+  if (hearing.heard && hearing.lifeOk && !hearing.forced) {
     const s = (life.species[hearing.species] ??= { sci: hearing.sci, count: 0, first: hearing.t, last: hearing.t, best: hearing.conf });
     s.count++;
     s.last = hearing.t;
@@ -322,14 +411,69 @@ function onSlowResult(res) {
   renderLife();
 }
 
+const SOURCE_LABEL = { both: "BirdNET + Gemini", birdnet: "BirdNET", gemini: "Gemini" };
+const secs = (ms) => `${(ms / 1000).toFixed(ms < 1000 ? 2 : 1)} s`;
+
+/**
+ * The response-time race for one hearing: when BirdNET's species and Gemini's words reached the
+ * screen, on one time axis. `elapsed` animates Gemini's bar while it's still writing.
+ */
+function raceHtml(t, elapsed = null) {
+  const hasBn = t.first != null;
+  const hasGemini = t.provider !== "birdnet";
+  const gEnd = t.done ?? elapsed;
+  const axis = Math.max(gEnd ?? 0, t.first ?? 0, 1000);
+  const row = (cls, label, ms, live) => `
+    <div class="race-row ${cls}${live ? " is-live" : ""}">
+      <span class="race-label">${label}</span>
+      <span class="race-track"><i style="width:${((ms / axis) * 100).toFixed(1)}%"></i></span>
+      <span class="race-val">${secs(ms)}${live ? "…" : ""}</span>
+    </div>`;
+  let caption;
+  if (hasBn && hasGemini && t.done != null) {
+    caption = `Species on screen after <b>${secs(t.first)}</b>, Gemini's words after <b>${secs(t.done)}</b> (${Math.max(1, Math.round(t.done / t.first))}× longer). Waiting for both would have hidden the species for ${secs(t.done - t.first)}.`;
+  } else if (hasBn && hasGemini) {
+    caption = `Species on screen after <b>${secs(t.first)}</b>. Gemini is still writing…`;
+  } else if (hasBn) {
+    caption = `Species on screen after <b>${secs(t.first)}</b>. No Gemini call in this mode.`;
+  } else if (t.done != null) {
+    caption = `Gemini answers everything at once, after <b>${secs(t.done)}</b>: there's nothing to show sooner.`;
+  } else {
+    caption = "Waiting for Gemini…";
+  }
+  return `${hasBn ? row("race-bn", "BirdNET · species", t.first, false) : ""}${
+    hasGemini && gEnd != null ? row("race-gem", "Gemini · words", gEnd, t.done == null) : ""
+  }<p class="race-caption">${caption}</p>`;
+}
+
+// While Gemini writes, grow its bar ten times a second.
+setInterval(() => {
+  for (const el of document.querySelectorAll(".race[data-live]")) {
+    const tm = timing.get(Number(el.dataset.seq));
+    if (!tm?.live || !tm.sent) {
+      el.removeAttribute("data-live");
+      continue;
+    }
+    el.innerHTML = raceHtml(tm, performance.now() - tm.sent);
+  }
+}, 100);
+
 function fillHearing(li, h) {
   li.className = `feed-item hearing ${h.heard ? `conf-${h.conf}` : "is-none"}${h.forced ? " is-forced" : ""}`;
   const clip = clips.get(h.seq);
+  const top = h.bn?.top ?? [];
+  const score = h.source === "birdnet" && top[0] ? ` · ${top[0].confidence.toFixed(2)}` : "";
+  // Old hearings (before BirdNET) have no lifeOk; they followed the medium/high rule.
+  const lifeOk = h.lifeOk ?? (h.conf === "medium" || h.conf === "high");
+  let note = "";
+  if (h.forced) note = `<p class="hearing-forced mono">⚠ forced past the gate: the classifier didn't hear a bird, so this isn't added to the life list</p>`;
+  else if (h.heard && h.source === "gemini" && h.bn) note = `<p class="hearing-note is-warn mono">BirdNET found no confident match. This is Gemini's guess, so it isn't added to the life list.</p>`;
+  else if (h.heard && !lifeOk) note = `<p class="hearing-note mono">Score too low for the life list.</p>`;
   li.innerHTML = `
     <div class="feed-meta mono">
       <span>${clock(h.t)}</span>
       <span class="feed-why">gate: ${esc(h.reason)}</span>
-      ${h.ms ? `<span class="feed-model">species ID · ${(h.ms / 1000).toFixed(1)}s</span>` : ""}
+      ${h.ms ? `<span class="feed-model${h.source === "birdnet" ? " is-local" : ""}">${SOURCE_LABEL[h.provider] ?? "species ID"} · ${(h.ms / 1000).toFixed(1)}s</span>` : ""}
     </div>
     ${
       h.heard
@@ -338,21 +482,37 @@ function fillHearing(li, h) {
                <p class="hearing-species"><a href="${wiki(h.sci || h.species)}" target="_blank" rel="noopener">${esc(h.species)}</a></p>
                <p class="hearing-sci">${esc(h.sci)}</p>
              </div>
-             <span class="conf-pill mono">${esc(h.conf)}</span>
-           </div>
-           ${h.desc ? `<p class="feed-note">“${esc(h.desc)}”</p>` : ""}
-           ${h.alts.length ? `<div class="feed-sounds"><span class="mini mono">or maybe</span>${h.alts.map((x) => `<span class="chip">${esc(x)}</span>`).join("")}</div>` : ""}
-           ${h.tip ? `<p class="hearing-tip">💡 ${esc(h.tip)}</p>` : ""}
-           ${h.forced ? `<p class="hearing-forced mono">⚠ forced past the gate: the classifier didn't hear a bird, so this isn't added to the life list</p>` : ""}`
-        : `<p class="hearing-none">No bird confirmed. The species model didn't hear a real bird in this segment.</p>`
+             <span class="conf-pill mono" title="${h.source === "birdnet" ? "BirdNET score (not a probability)" : "Gemini's own confidence"}">${esc(h.conf)}${score}</span>
+           </div>`
+        : `<p class="hearing-none">No bird confirmed. ${h.bn ? "BirdNET found no species above 0.25" : "The species model didn't hear a real bird"} in this segment.</p>`
     }
-    ${clip ? `<button type="button" class="ghost-btn mono replay" data-clip="${clip}">▶ replay ${SEGMENT_SECONDS}s</button>` : ""}`;
+    ${
+      top.length
+        ? `<ol class="bn-scores mono" title="BirdNET 3.0 scores for this clip">${top
+            .map((d) => `<li><span>${esc(d.species)}</span><span class="bar"><i style="width:${(d.confidence * 100).toFixed(0)}%"></i></span><span class="score">${d.confidence.toFixed(2)}</span></li>`)
+            .join("")}</ol>`
+        : ""
+    }
+    ${h.timing ? `<div class="race mono" data-seq="${h.seq}"${h.pending ? " data-live" : ""}>${raceHtml(h.timing, h.pending ? performance.now() - (timing.get(h.seq)?.sent ?? performance.now()) : null)}</div>` : ""}
+    ${h.pending ? `<p class="feed-note is-writing">✍️ Gemini is writing a description and tip…</p>` : ""}
+    ${h.bn?.oor?.length ? `<p class="hearing-note mono">Not expected at your ZIP this week, so skipped: ${h.bn.oor.map(esc).join(", ")}</p>` : ""}
+    ${h.heard && h.desc ? `<p class="feed-note">“${esc(h.desc)}”</p>` : ""}
+    ${h.heard && !top.length && h.alts.length ? `<div class="feed-sounds"><span class="mini mono">or maybe</span>${h.alts.map((x) => `<span class="chip">${esc(x)}</span>`).join("")}</div>` : ""}
+    ${h.heard && h.tip ? `<p class="hearing-tip">💡 ${esc(h.tip)}</p>` : ""}
+    ${h.gAlt ? `<p class="hearing-note mono">Gemini heard it differently: ${esc(h.gAlt)}</p>` : ""}
+    ${note}
+    ${clip ? `<button type="button" class="ghost-btn mono replay" data-clip="${clip}">▶ replay ${SEGMENT_SECONDS}s</button><button type="button" class="ghost-btn mono replay" data-clip="${clip}" data-rate="0.5" title="An octave lower and twice as long: high, fast songs become easy to hear">▶ ½ speed</button>` : ""}`;
 }
 
 $("hearings").addEventListener("click", (e) => {
   const btn = e.target.closest(".replay");
   if (!btn) return;
-  new Audio(btn.dataset.clip).play().catch(() => toast("Couldn't play the clip"));
+  const audio = new Audio(btn.dataset.clip);
+  if (btn.dataset.rate) {
+    audio.preservesPitch = false; // slow tape: pitch drops an octave too
+    audio.playbackRate = Number(btn.dataset.rate);
+  }
+  audio.play().catch(() => toast("Couldn't play the clip"));
 });
 
 function renderLife() {
@@ -422,10 +582,11 @@ async function start(source) {
   const open = () =>
     startCapture({
       source,
-      onSamples: (s) => {
-        listen?.push(s);
+      hiRate: HI_RATE,
+      onSamples: () => {
         if (listen) $("seg-fill").style.width = `${(listen.fill * 100).toFixed(1)}%`;
       },
+      onHiSamples: (s) => listen?.push(s),
       onLevel: (rms) => {
         scope.setLevel(rms);
         if (rms >= 0.006) evidence.loud = true; // birds can be faint; lower bar than speech
@@ -484,14 +645,36 @@ async function start(source) {
 
   listen = new ListenLoop({
     gate,
-    request: (seq, audio, signal) =>
-      identifyBird(seq, audio, { region: $("opt-region").value.trim(), hint: gate.lastHint ? FAMILY_LABELS[gate.lastHint] : "" }, signal),
+    sampleRate: capture.hiRate,
+    encodeForModel,
+    request: (seq, audio, signal) => {
+      const tm = timing.get(seq) ?? { t: Date.now(), live: true };
+      tm.sent = performance.now();
+      timing.set(seq, tm);
+      return identifyBird(
+        seq,
+        audio,
+        { region: $("opt-region").value.trim(), hint: gate.lastHint ? FAMILY_LABELS[gate.lastHint] : "", provider: tm.provider ?? provider() },
+        signal,
+        (ev) => {
+          if (ev.type !== "birdnet") return;
+          tm.first = performance.now() - tm.sent;
+          onSlowPartial(ev, tm);
+        },
+      ).then((fin) => {
+        tm.done = performance.now() - tm.sent;
+        return fin;
+      });
+    },
     onSend: onSlowSend,
     onSkip: onSlowSkip,
     onResult: onSlowResult,
     onError: (err) => {
       pipeline.state("slow.model", "is-busy", false);
       document.querySelector(".hearing.is-pending")?.remove();
+      // A card that already shows BirdNET's species keeps it; only Gemini's part failed.
+      for (const tm of timing.values()) tm.live = false;
+      for (const el of document.querySelectorAll(".hearing .is-writing")) el.textContent = "Gemini's description didn't arrive.";
       console.error(err);
       toast(`Species ID: ${err.code || err.message}`);
     },
@@ -546,11 +729,18 @@ pipeline.set("slow.life", `${Object.keys(life.species).length} species`);
 getHealth()
   .then((h) => {
     accessRequired = h.accessCodeRequired;
+    birdnet = h.birdnet ?? null;
+    $("opt-provider-wrap").hidden = !birdnet?.available;
+    $("spec-cutoff-label").textContent = birdnet?.available ? "Gemini hears below 8 kHz · BirdNET up to 15 kHz" : "models hear below 8 kHz";
+    pipeline.set("slow.bn", birdnet?.available ? "ready" : "not running");
+    if (!birdnet?.available) $("mm-bn").textContent = "off";
+    showPlace();
     $("fast-tag").textContent = `FAST · ${h.model} · 6 questions · 1 call/s`;
-    $("slow-tag").textContent = `SLOW · ${h.listenModel} · only when a bird is detected`;
+    $("slow-tag").textContent = `SLOW · ${birdnet?.available ? "BirdNET (local) + " : ""}${h.listenModel} · only when a bird is detected`;
     $("mm-fast-model").textContent = h.model;
     pipeline.engine("fast.model", h.model);
     pipeline.engine("slow.model", h.listenModel);
+    $("mm-slow-model").textContent = h.listenModel;
   })
   .catch(() => toast("Can't reach the API server"));
 fetch("/api/birds/questions")

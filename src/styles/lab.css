@@ -597,6 +597,7 @@ button.chip:hover { border-color: var(--line-hi); }
 .ladder-row.lane-edge { --c: var(--edge); }
 .ladder-row.lane-fast { --c: var(--fast); }
 .ladder-row.lane-slow { --c: var(--slow); }
+.ladder-row.lane-local { --c: var(--local); }
 .ladder-label { color: var(--text-dim); }
 .ladder-track {
   height: 10px;

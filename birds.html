@@ -79,7 +79,13 @@
         </dl>
       </div>
       <div class="console-opts mono">
-        <label class="toggle region">📍 <input type="text" id="opt-region" placeholder="Where are you? e.g. Seattle, WA" autocomplete="off" /></label>
+        <label class="toggle region">📍 <input type="text" id="opt-region" placeholder="ZIP code, e.g. 98101" autocomplete="postal-code" inputmode="numeric" /> <span id="opt-region-info" class="region-info"></span></label>
+        <label class="toggle" id="opt-provider-wrap" hidden>ID by
+          <select id="opt-provider">
+            <option value="both">BirdNET + Gemini</option>
+            <option value="birdnet">BirdNET only (local)</option>
+            <option value="gemini">Gemini only</option>
+          </select></label>
         <label class="toggle">Gate at bird ≥ <input type="range" id="opt-threshold" min="0.2" max="0.9" step="0.05" value="0.5" /> <b id="opt-threshold-val">0.50</b></label>
         <button type="button" class="ghost-btn mono" id="force-btn" disabled title="Send the audio buffered so far for species ID, skipping the gate">🔎 Identify now</button>
       </div>
@@ -99,8 +105,12 @@
               <h2>Spectrogram</h2>
               <span class="lane-tag lane-edge mono" title="FFT in your browser. No model, no network.">EDGE · FFT · no model</span>
             </header>
-            <canvas id="spectrogram" class="spectrogram" aria-label="Live spectrogram, 0 to 11 kHz"></canvas>
-            <p class="spec-help">Birdsong shows up as bright, thin strokes between 2 and 8 kHz. Voices sit low (under 1 kHz), and wind is a broad smear.</p>
+            <div class="spec-wrap">
+              <canvas id="spectrogram" class="spectrogram" aria-label="Live spectrogram, 0 to 11 kHz"></canvas>
+              <div class="spec-cutoff mono" aria-hidden="true"><span id="spec-cutoff-label">models hear below 8 kHz</span></div>
+            </div>
+            <p class="spec-help">Birdsong shows up as bright, thin strokes between 2 and 10 kHz. Voices sit low (under 1 kHz), and wind is a broad smear.
+              Gemini resamples all audio to 16 kHz, so it hears nothing above the dashed line. BirdNET (if running) gets 32 kHz audio and hears up to 15 kHz. Use <b>▶ ½ speed</b> on a hearing to bring a high song down an octave for your own ears.</p>
             <dl class="crosscheck mono">
               <div><dt>DSP chirp score</dt><dd id="xc-chirp">--</dd></div>
               <div><dt>model: bird</dt><dd id="xc-model">--</dd></div>
@@ -182,7 +192,8 @@
                 <tr class="row-edge"><td>Spectrogram, peak frequency, chirp score</td><td>FFT + peak prominence</td><td>browser</td><td id="mm-edge">&lt;1 ms</td><td>Physics: a bird call is a loud, narrow peak at 2–8 kHz.</td><td>already local</td></tr>
                 <tr class="row-fast"><td>Bird?, family, song / call / alarm, how many, ID quality, background</td><td id="mm-fast-model">gemini-decision-1</td><td>cloud</td><td id="mm-fast">~400 ms</td><td>Fixed choices with calibrated probabilities, cheap enough to run every second.</td><td>YAMNet (AudioSet has bird classes)</td></tr>
                 <tr class="row-gate"><td>Worth identifying?</td><td>bird ≥ threshold</td><td>browser</td><td>0 ms</td><td>Stops silence, speech and fake chirps from reaching the expensive model.</td><td>already local</td></tr>
-                <tr class="row-slow"><td>Species, scientific name, alternatives, ID tip</td><td>gemini-flash-latest</td><td>cloud</td><td id="mm-slow">~3–5 s</td><td>Open set (~11,000 species) plus place and season reasoning.</td><td><b>BirdNET</b> (planned)</td></tr>
+                <tr class="row-local"><td>Species + score, filtered to what lives at your ZIP this week</td><td>BirdNET 3.0 (ONNX)</td><td>Docker, this computer</td><td id="mm-bn">~100 ms</td><td>Trained for exactly this; hears up to 15 kHz. On kinglet, waxwing and warbler recordings it got 3 of 5 where Gemini got 0.</td><td>already local</td></tr>
+                <tr class="row-slow"><td>Sound description, ID tip (species, if BirdNET is off)</td><td id="mm-slow-model">gemini-flash-latest</td><td>cloud</td><td id="mm-slow">~3–5 s</td><td>Open-ended language. Given BirdNET's scores as evidence, it explains rather than guesses.</td><td>an Ollama model could write the tip</td></tr>
                 <tr class="row-local"><td>Life list, replays</td><td>localStorage + in-memory WAV</td><td>browser</td><td>0 ms</td><td>Bookkeeping, not inference.</td><td>already local</td></tr>
               </tbody>
             </table>

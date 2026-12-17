@@ -14,6 +14,8 @@ const LISTEN_MODEL = process.env.LISTEN_MODEL || "gemini-flash-latest";
 // (whisper.cpp `whisper-server`, Speaches, LocalAI, LM Studio…). Words only.
 const LOCAL_TRANSCRIBE_URL = process.env.LOCAL_TRANSCRIBE_URL || "";
 const LOCAL_TRANSCRIBE_MODEL = process.env.LOCAL_TRANSCRIBE_MODEL || "whisper-1";
+// Optional BirdNET sidecar for Bird Ear (docker compose up -d birdnet).
+const BIRDNET_URL = (process.env.BIRDNET_URL || "").replace(/\/$/, "");
 const DEFAULT_LISTEN_PROVIDER =
   process.env.LISTEN_PROVIDER || (API_KEY ? "gemini" : LOCAL_TRANSCRIBE_URL ? "local" : "gemini");
 const RATE_LIMIT_PER_MIN = Number(process.env.RATE_LIMIT_PER_MIN) || 90;
@@ -58,8 +60,9 @@ function checkAccess(req, res) {
   return true;
 }
 
-app.get("/api/health", (_req, res) => {
+app.get("/api/health", async (_req, res) => {
   res.json({
+    birdnet: await birdnetStatus(),
     ok: true,
     model: MODEL,
     listenModel: LISTEN_MODEL,
@@ -282,40 +285,290 @@ const BIRD_ID_SCHEMA = {
   required: ["bird_heard", "species", "scientific_name", "confidence", "alternatives", "sound_description", "tip"],
 };
 
+// ── BirdNET sidecar (optional, local) ──────────────────────────────────────
+// A Docker container running BirdNET 3.0 (see birdnet/ and docker-compose.yml). It hears up to
+// 15 kHz at 32 kHz, where Gemini resamples to 16 kHz and misses high singers like kinglets.
+let birdnetCache = { at: 0, value: null };
+async function birdnetStatus() {
+  if (!BIRDNET_URL) return { available: false, reason: "not_configured" };
+  if (Date.now() - birdnetCache.at < 15_000) return birdnetCache.value;
+  let value;
+  try {
+    const r = await fetch(`${BIRDNET_URL}/health`, { signal: AbortSignal.timeout(1500) });
+    const h = await r.json();
+    value = { available: r.ok, model: h.model, classes: h.classes, sampleRate: h.sampleRate, zips: h.zips };
+  } catch {
+    value = { available: false, reason: "unreachable" };
+  }
+  birdnetCache = { at: Date.now(), value };
+  return value;
+}
+
+async function birdnetIdentify(audio, location) {
+  const r = await fetch(`${BIRDNET_URL}/identify`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ audio, location }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const err = new Error(data.error || `birdnet_${r.status}`);
+    err.status = 502;
+    throw err;
+  }
+  return data;
+}
+
+app.get("/api/bird-location", async (req, res) => {
+  if (!checkAccess(req, res)) return;
+  if (!(await birdnetStatus()).available) return res.status(503).json({ error: "birdnet_unavailable" });
+  try {
+    const r = await fetch(`${BIRDNET_URL}/locate?q=${encodeURIComponent(String(req.query.q ?? "").slice(0, 80))}`, {
+      signal: AbortSignal.timeout(3000),
+    });
+    res.status(r.status).json(await r.json());
+  } catch {
+    res.status(502).json({ error: "birdnet_unreachable" });
+  }
+});
+
+/** Base64 PCM16 mono WAV → base64 16 kHz WAV (box filter). Gemini resamples to 16 kHz anyway. */
+function wavTo16k(b64) {
+  const buf = Buffer.from(b64, "base64");
+  let off = 12;
+  let rate = 0;
+  while (off + 8 <= buf.length) {
+    const id = buf.toString("ascii", off, off + 4);
+    const size = buf.readUInt32LE(off + 4);
+    if (id === "fmt ") rate = buf.readUInt32LE(off + 12);
+    if (id === "data") {
+      if (!rate || rate <= 16000) return b64;
+      const pcm = new Int16Array(buf.buffer.slice(buf.byteOffset + off + 8, buf.byteOffset + off + 8 + size));
+      const ratio = rate / 16000;
+      const outLen = Math.floor(pcm.length / ratio);
+      const out = Buffer.alloc(44 + outLen * 2);
+      for (let o = 0; o < outLen; o++) {
+        const a = Math.floor(o * ratio);
+        const b = Math.min(pcm.length, Math.floor((o + 1) * ratio));
+        let sum = 0;
+        for (let i = a; i < b; i++) sum += pcm[i];
+        out.writeInt16LE(Math.round(sum / Math.max(1, b - a)), 44 + o * 2);
+      }
+      out.write("RIFF", 0);
+      out.writeUInt32LE(36 + outLen * 2, 4);
+      out.write("WAVEfmt ", 8);
+      out.writeUInt32LE(16, 16);
+      out.writeUInt16LE(1, 20);
+      out.writeUInt16LE(1, 22);
+      out.writeUInt32LE(16000, 24);
+      out.writeUInt32LE(32000, 28);
+      out.writeUInt16LE(2, 32);
+      out.writeUInt16LE(16, 34);
+      out.write("data", 36);
+      out.writeUInt32LE(outLen * 2, 40);
+      return out.toString("base64");
+    }
+    off += 8 + size + (size & 1);
+  }
+  return b64;
+}
+
+// BirdNET scores aren't probabilities, but these cut-offs match how its authors suggest reading them.
+const bnLabel = (score) => (score >= 0.8 ? "high" : score >= 0.5 ? "medium" : score >= 0.25 ? "low" : "none");
+const sameBird = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
+
+class HttpError extends Error {
+  constructor(status, body) {
+    super(body.error);
+    this.status = status;
+    this.body = body;
+  }
+}
+
+/** The answer the UI shows, built from BirdNET's detections and (optionally) Gemini's JSON. */
+function birdAnswer({ birdnet, g, bnOk }) {
+  const top = birdnet?.detections?.[0];
+  const bnHeard = top && top.confidence >= 0.25;
+  let result;
+  let source;
+  if (bnHeard) {
+    source = "birdnet";
+    const agrees = !g?.species || sameBird(g.species, top.species);
+    result = {
+      bird_heard: true,
+      species: top.species,
+      scientific_name: top.scientific_name,
+      confidence: bnLabel(top.confidence),
+      alternatives: birdnet.detections.slice(1, 4).map((d) => d.species),
+      sound_description: g?.sound_description ?? "",
+      tip: agrees ? (g?.tip ?? "") : "",
+    };
+  } else if (g) {
+    source = "gemini";
+    result = g;
+  } else {
+    source = "birdnet";
+    result = { bird_heard: false, species: "", scientific_name: "", confidence: "none", alternatives: [], sound_description: "", tip: "" };
+  }
+  // Gemini alone goes on the life list only when BirdNET isn't set up at all: measured on kinglet, waxwing and
+  // warbler recordings, it named the wrong species 5 times out of 5, three of them with "high" confidence.
+  const lifeListOk =
+    result.bird_heard && (source === "birdnet" ? top.confidence >= 0.5 : !bnOk && ["medium", "high"].includes(result.confidence));
+  return { result, source, lifeListOk };
+}
+
+/**
+ * Species ID for one gated segment: BirdNET first (local, ~100 ms), then Gemini for the words.
+ * Calls onBirdnet(partial) the moment BirdNET answers, so a streaming client can show the species
+ * while Gemini is still writing. Throws HttpError before any partial for request-level problems.
+ */
+async function identifyBirdSegment({ seq, audio, region = "", hint = "", provider }, onBirdnet) {
+  const t0 = performance.now();
+  const bnOk = (await birdnetStatus()).available;
+  provider ??= bnOk && ai ? "both" : bnOk ? "birdnet" : "gemini";
+  if (!["both", "birdnet", "gemini"].includes(provider)) throw new HttpError(400, { error: "unknown_provider" });
+  if (provider !== "gemini" && !bnOk) {
+    if (provider === "birdnet") throw new HttpError(503, { error: "birdnet_unavailable" });
+    provider = "gemini"; // "both" degrades to Gemini alone
+  }
+  if (provider !== "birdnet" && !ai) throw new HttpError(500, { error: "server_missing_api_key" });
+  const place = String(region).slice(0, 80);
+
+  // 1. BirdNET: local, hears the high songs.
+  let birdnet = null;
+  let birdnetError = null;
+  if (provider !== "gemini") {
+    try {
+      const tb = performance.now();
+      birdnet = { ...(await birdnetIdentify(audio, place)), roundTripMs: Math.round(performance.now() - tb) };
+    } catch (err) {
+      birdnetError = err?.cause?.code === "ECONNREFUSED" ? "birdnet_unreachable" : err.message;
+      console.error("BirdNET error:", birdnetError);
+      if (provider === "birdnet") throw new HttpError(502, { seq, error: birdnetError });
+    }
+    if (birdnet) {
+      onBirdnet?.({
+        seq,
+        provider,
+        latencyMs: Math.round(performance.now() - t0),
+        model: birdnet.model,
+        birdnet,
+        ...birdAnswer({ birdnet, g: null, bnOk }),
+        geminiPending: provider === "both",
+      });
+    }
+  }
+  const top = birdnet?.detections?.[0];
+  const bnHeard = top && top.confidence >= 0.25;
+
+  // 2. Gemini: description + tip, using BirdNET's scores as evidence; or the whole answer without BirdNET.
+  let gemini = null;
+  if (provider !== "birdnet") {
+    const month = new Date().toLocaleString("en-US", { month: "long" });
+    const where = birdnet?.location
+      ? `Location: ${place} (${birdnet.location.lat.toFixed(2)}, ${birdnet.location.lon.toFixed(2)}).`
+      : place
+        ? `Location: ${place}.`
+        : "Location unknown.";
+    const evidence = bnHeard
+      ? [
+          `A local bird-sound classifier (BirdNET 3.0) scored this clip: ${birdnet.detections
+            .slice(0, 3)
+            .map((d) => `${d.species} ${d.confidence.toFixed(2)}`)
+            .join("; ")}.`,
+          "BirdNET hears up to 15 kHz; you only hear up to 8 kHz, so it is more reliable for high-pitched songs.",
+          "Unless you clearly hear a different bird, use its top species, and write the description and tip for that species.",
+        ].join("\n")
+      : "";
+    const prompt = [
+      "You are an expert field ornithologist identifying birds by sound from a short phone recording.",
+      "Identify the bird that is most clearly audible. Ignore human speech, music, and people imitating birds.",
+      "If no real bird is audible, set bird_heard to false and leave species empty.",
+      "Be honest about uncertainty; prefer species that are common for the place and season.",
+      `Season: ${month}.`,
+      where,
+      hint ? `A fast classifier thinks it sounds like: ${String(hint).slice(0, 80)}.` : "",
+      evidence,
+    ]
+      .filter(Boolean)
+      .join("\n");
+    try {
+      const tg = performance.now();
+      gemini = { ...(await geminiJson(wavTo16k(audio), prompt, BIRD_ID_SCHEMA)), latencyMs: Math.round(performance.now() - tg) };
+    } catch (err) {
+      const status = err?.statusCode ?? err?.status ?? 502;
+      console.error("Bird ID (Gemini) error:", status, err?.message || err);
+      if (!birdnet) {
+        throw new HttpError(status >= 400 && status < 600 ? status : 502, {
+          seq,
+          latencyMs: Math.round(performance.now() - t0),
+          error: err?.message || "upstream_error",
+        });
+      }
+    }
+  }
+
+  // 3. One answer. BirdNET wins when it heard something; Gemini alone is a suggestion.
+  const g = gemini?.result ?? null;
+  return {
+    seq,
+    provider,
+    latencyMs: Math.round(performance.now() - t0),
+    model: [birdnet && birdnet.model, gemini && gemini.model].filter(Boolean).join(" + "),
+    ...birdAnswer({ birdnet, g, bnOk }),
+    birdnet,
+    birdnetError,
+    gemini: gemini && { model: gemini.model, latencyMs: gemini.latencyMs, result: g, usage: gemini.usage },
+    usage: gemini?.usage ?? null,
+  };
+}
+
+// With {stream: true} the answer arrives as NDJSON: a "birdnet" line as soon as BirdNET answers,
+// then a "final" line once Gemini is done (or an "error" line). Each line carries t = ms since the
+// request reached the server. Without it, one JSON object once everything is done.
 app.post("/api/bird-id", async (req, res) => {
   if (!checkAccess(req, res)) return;
   if (rateLimited(req.ip)) return res.status(429).json({ error: "rate_limited" });
-  if (!ai) return res.status(500).json({ error: "server_missing_api_key" });
-
-  const { seq, audio, region = "", hint = "" } = req.body || {};
+  const { seq, audio, region, hint, provider, stream = false } = req.body || {};
   if (typeof audio !== "string" || audio.length === 0 || audio.length > MAX_AUDIO_B64 * 2) {
     return res.status(400).json({ error: "invalid_audio" });
   }
-  const month = new Date().toLocaleString("en-US", { month: "long" });
-  const prompt = [
-    "You are an expert field ornithologist identifying birds by sound from a short phone recording.",
-    "Identify the bird that is most clearly audible. Ignore human speech, music, and people imitating birds.",
-    "If no real bird is audible, set bird_heard to false and leave species empty.",
-    "Be honest about uncertainty; prefer species that are common for the place and season.",
-    `Season: ${month}.`,
-    region ? `Location: ${String(region).slice(0, 80)}.` : "Location unknown.",
-    hint ? `A fast classifier thinks it sounds like: ${String(hint).slice(0, 80)}.` : "",
-  ]
-    .filter(Boolean)
-    .join("\n");
+  const params = { seq, audio, region, hint, provider };
+  const fail = (err) => {
+    if (err instanceof HttpError) return { status: err.status, body: err.body };
+    console.error("Bird ID error:", err);
+    return { status: 502, body: { seq, error: err?.message || "upstream_error" } };
+  };
+
+  if (!stream) {
+    try {
+      return res.json(await identifyBirdSegment(params));
+    } catch (err) {
+      const { status, body } = fail(err);
+      return res.status(status).json(body);
+    }
+  }
 
   const t0 = performance.now();
+  let started = false;
+  const send = (obj) => {
+    if (!started) {
+      started = true;
+      res.status(200).set({ "Content-Type": "application/x-ndjson", "Cache-Control": "no-cache", "X-Accel-Buffering": "no" });
+      res.flushHeaders();
+    }
+    res.write(`${JSON.stringify({ ...obj, t: Math.round(performance.now() - t0) })}\n`);
+  };
   try {
-    const out = await geminiJson(audio, prompt, BIRD_ID_SCHEMA);
-    res.json({ seq, latencyMs: Math.round(performance.now() - t0), ...out });
+    const final = await identifyBirdSegment(params, (partial) => send({ type: "birdnet", ...partial }));
+    send({ type: "final", ...final });
+    res.end();
   } catch (err) {
-    const status = err?.statusCode ?? err?.status ?? 502;
-    console.error("Bird ID error:", status, err?.message || err);
-    res.status(status >= 400 && status < 600 ? status : 502).json({
-      seq,
-      latencyMs: Math.round(performance.now() - t0),
-      error: err?.message || "upstream_error",
-    });
+    const { status, body } = fail(err);
+    if (!started) return res.status(status).json(body); // nothing streamed yet: a normal HTTP error
+    send({ type: "error", status, ...body });
+    res.end();
   }
 });
 

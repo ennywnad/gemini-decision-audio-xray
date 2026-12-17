@@ -1,4 +1,4 @@
-// Slow lane: collects 16 kHz audio into fixed segments. When a segment is full it
+// Slow lane: collects audio (16 kHz by default) into fixed segments. When a segment is full it
 // asks a gate (fed by the fast Decisions lane) whether it's worth sending to the
 // generative model. That cascade is cheap: most quiet or noisy seconds are never sent.
 
@@ -9,8 +9,28 @@ import { SAMPLE_RATE } from "../audio/mic.js";
 export const SEGMENT_SECONDS = 6;
 
 export class ListenLoop {
-  constructor({ gate, getContext, getProvider, request, segmentSeconds = SEGMENT_SECONDS, onSend, onResult, onSkip, onError }) {
+  /**
+   * @param {object} o
+   * @param {number} [o.sampleRate] rate of the samples passed to push()
+   * @param {(pcm:Int16Array, rate:number)=>Uint8Array} [o.encodeForModel] WAV bytes to send; defaults to the
+   *   segment as-is. The replay clip handed to onSend is always the segment at its true rate.
+   */
+  constructor({
+    gate,
+    getContext,
+    getProvider,
+    request,
+    segmentSeconds = SEGMENT_SECONDS,
+    sampleRate = SAMPLE_RATE,
+    encodeForModel,
+    onSend,
+    onResult,
+    onSkip,
+    onError,
+  }) {
     this.gate = gate;
+    this.sampleRate = sampleRate;
+    this.encodeForModel = encodeForModel;
     this.getContext = getContext;
     this.getProvider = getProvider;
     this.onSend = onSend;
@@ -20,7 +40,7 @@ export class ListenLoop {
     // request(seq, audioB64, signal) → Promise<response>; defaults to the Lab's /api/listen.
     this.request =
       request ?? ((seq, audio, signal) => listenSegment(seq, audio, this.getContext?.() ?? "", this.getProvider?.(), signal));
-    this.capacity = Math.round(SAMPLE_RATE * segmentSeconds);
+    this.capacity = Math.round(sampleRate * segmentSeconds);
     this.buf = new Int16Array(this.capacity);
     this.len = 0;
     this.seq = 0;
@@ -44,7 +64,7 @@ export class ListenLoop {
     const pcm = new Int16Array(fromPrev + this.len);
     pcm.set(this.prev.subarray(this.prev.length - fromPrev), 0);
     pcm.set(this.buf.subarray(0, this.len), fromPrev);
-    if (pcm.length < SAMPLE_RATE) return false;
+    if (pcm.length < this.sampleRate) return false;
     this.len = 0;
     this.prev = new Int16Array(0);
     this.send(pcm, { send: true, reason });
@@ -57,7 +77,7 @@ export class ListenLoop {
     this.prev = new Int16Array(0);
   }
 
-  /** @param {Float32Array} samples 16 kHz mono in [-1, 1] */
+  /** @param {Float32Array} samples mono at this.sampleRate, in [-1, 1] */
   push(samples) {
     if (this.stopped) return;
     for (let i = 0; i < samples.length; i++) {
@@ -84,14 +104,15 @@ export class ListenLoop {
   }
 
   send(pcm, verdict) {
-    const wav = encodeWav(pcm, SAMPLE_RATE);
-    const audio = bytesToBase64(wav);
+    const wav = encodeWav(pcm, this.sampleRate);
+    const modelWav = this.encodeForModel?.(pcm, this.sampleRate) ?? wav;
+    const audio = bytesToBase64(modelWav);
     const seq = ++this.seq;
     const sentAt = performance.now();
     const endedAt = Date.now();
     this.inFlight++;
     const provider = this.getProvider?.();
-    this.onSend?.({ seq, provider, reason: verdict.reason, wav, wavBytes: wav.length, b64Bytes: audio.length });
+    this.onSend?.({ seq, provider, reason: verdict.reason, wav, wavBytes: modelWav.length, b64Bytes: audio.length });
     this.request(seq, audio, this.abort.signal)
       .then((res) => {
         // Results are kept even after stop: the last segment is still worth remembering.
@@ -113,7 +134,7 @@ export class ListenLoop {
   /** Stops collecting. A partial segment of 2 s or more is sent first so the tail isn't lost. */
   stop() {
     if (this.stopped) return;
-    if (this.len >= SAMPLE_RATE * 2) this.flush();
+    if (this.len >= this.sampleRate * 2) this.flush();
     this.stopped = true;
   }
 

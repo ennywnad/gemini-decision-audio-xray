@@ -10,6 +10,10 @@
   border: 1px solid var(--line-hi);
   background: var(--surface);
 }
+.console-opts .region input { width: 130px; }
+.region-info { font-size: 10.5px; color: var(--text-dim); }
+.region-info.is-bad { color: var(--local); }
+.console-opts select { font: inherit; }
 .console-opts input[type="range"] { width: 110px; accent-color: var(--edge); }
 .console-opts .ghost-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
@@ -23,6 +27,26 @@
   border: 1px solid var(--line);
   background: var(--bg);
 }
+.spec-wrap { position: relative; }
+/* 8 kHz = Nyquist of the 16 kHz audio the models actually hear; the canvas spans 0–11 kHz */
+.spec-cutoff {
+  position: absolute;
+  left: 36px;
+  right: 1px;
+  bottom: calc(8 / 11 * (100% - 2px) + 1px);
+  border-top: 1px dashed rgba(196, 60, 40, 0.75);
+  pointer-events: none;
+}
+.spec-cutoff span {
+  position: absolute;
+  right: 6px;
+  bottom: 2px;
+  font-size: 10px;
+  color: rgba(160, 45, 30, 0.9);
+  background: rgba(247, 245, 240, 0.85);
+  padding: 0 4px;
+  border-radius: 3px;
+}
 .spec-help { margin: 8px 0 0; font-size: 12.5px; color: var(--text-dim); line-height: 1.45; }
 
 /* hearings */
@@ -34,12 +58,38 @@
 .hearing-species a:hover { border-color: var(--edge); }
 .hearing-sci { margin: 2px 0 0; font-style: italic; color: var(--text-faint); font-size: 13px; }
 .hearing-tip { margin: 6px 0 0; font-size: 12.5px; color: var(--text-dim); }
+/* BirdNET scores on a hearing */
+.bn-scores { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 3px; }
+.bn-scores li { display: grid; grid-template-columns: minmax(0, 1fr) 90px 36px; gap: 8px; align-items: center; font-size: 12px; }
+.bn-scores .bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.bn-scores .bar i { display: block; height: 100%; background: var(--local); }
+.bn-scores .score { text-align: right; font-size: 11px; }
+/* response-time race: BirdNET's species vs Gemini's words */
+.race { margin: 10px 0 2px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.race-row { display: grid; grid-template-columns: 128px minmax(0, 1fr) 52px; white-space: nowrap; gap: 8px; align-items: center; font-size: 11px; }
+.race-row + .race-row { margin-top: 4px; }
+.race-track { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.race-track i { display: block; height: 100%; border-radius: 4px; transition: width 0.1s linear; }
+.race-bn .race-track i { background: var(--local); }
+.race-gem .race-track i { background: var(--slow); }
+.race-row.is-live .race-track i {
+  background-image: repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.35) 0 6px, transparent 6px 12px);
+  background-color: var(--slow);
+  background-size: 17px 17px;
+  animation: race-stripes 0.6s linear infinite;
+}
+@keyframes race-stripes { to { background-position: 17px 0; } }
+.race-val { text-align: right; }
+.race-caption { margin: 6px 0 0; font-size: 11px; color: var(--text-dim); font-family: var(--sans, inherit); }
+.feed-note.is-writing { color: var(--slow); animation: armed 1.2s ease-in-out infinite; }
+.hearing-note { margin: 6px 0 0; font-size: 11px; color: var(--text-dim); }
+.hearing-note.is-warn { color: var(--local); }
 .hearing-forced { margin: 6px 0 0; font-size: 10.5px; color: var(--local); }
 .hearing.is-forced { border-left-color: var(--local); }
 .hearing-none { margin: 6px 0 0; font-size: 13px; color: var(--text-faint); }
 .hearing.is-none { opacity: 0.7; }
 .hearing .mini { font-size: 10px; color: var(--text-faint); align-self: center; }
-.hearing .replay { margin-top: 8px; }
+.hearing .replay { margin-top: 8px; margin-right: 6px; }
 .conf-pill {
   font-size: 10px;
   padding: 3px 8px;

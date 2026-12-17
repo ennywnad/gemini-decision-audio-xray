@@ -33,3 +33,21 @@ export function bytesToBase64(bytes) {
   }
   return btoa(bin);
 }
+
+/**
+ * Downsamples PCM16 mono with a box filter (averages the input samples behind each
+ * output sample). Returns the input unchanged when toRate >= fromRate.
+ */
+export function downsamplePcm(pcm, fromRate, toRate) {
+  if (toRate >= fromRate) return pcm;
+  const ratio = fromRate / toRate;
+  const out = new Int16Array(Math.floor(pcm.length / ratio));
+  for (let o = 0; o < out.length; o++) {
+    const a = Math.floor(o * ratio);
+    const b = Math.min(pcm.length, Math.floor((o + 1) * ratio));
+    let sum = 0;
+    for (let i = a; i < b; i++) sum += pcm[i];
+    out[o] = Math.round(sum / Math.max(1, b - a));
+  }
+  return out;
+}

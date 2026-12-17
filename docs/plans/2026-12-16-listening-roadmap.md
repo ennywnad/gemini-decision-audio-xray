@@ -1,6 +1,6 @@
 # Listening roadmap: next features for Lab and Bird Ear
 
-_Dec 16, 2026 · status: proposed_
+_Dec 16, 2026 · status: in progress (items 0 and 1 done)_
 
 Every idea below follows the pattern the Lab already uses, so each one first answers
 **which lane does the work**:
@@ -16,37 +16,75 @@ Items 3–5 are new experiences.
 
 ---
 
-## 0. Prerequisite: higher sample rate for birds (S)
+## 0. Prerequisite: higher sample rate for birds (S) — done
 
 **Problem.** The worklet downsamples to 16 kHz, so both models only hear up to 8 kHz (the Nyquist
 limit). Many songbirds sing at 6–10 kHz (kinglets, waxwings, warblers). The spectrogram shows them
 because it reads the raw signal, but the models never hear the top of those songs.
 
-**Plan.**
-- Add `targetRate` to `pcm-worklet.js` (via `processorOptions`) and to `startCapture`. The Lab stays at 16 kHz.
-  Bird Ear uses 32 kHz for the slow lane and keeps 16 kHz for the fast lane. Two ring buffers, one worklet.
-- Check whether the Decisions API accepts 32 kHz WAV and whether its latency or token count changes.
-  Record the numbers in the latency ladder.
-- Show the cut-off on the spectrogram ("models hear below this line").
+**Built.**
+- `pcm-worklet.js` takes `processorOptions.rates` and emits several rates from one pass;
+  `startCapture({ hiRate })` delivers the extra stream through `onHiSamples` (capped at the device rate).
+  The Lab is unchanged. Bird Ear's fast lane stays at 16 kHz; its slow-lane segments are kept at 32 kHz.
+- `ListenLoop` takes `sampleRate` and `encodeForModel`, so the replay clip and the uploaded audio can differ.
+- Species ID still receives 16 kHz (see findings). Replay clips are 32 kHz, and each hearing has a
+  **▶ ½ speed** button (an octave lower, for human ears).
+- The spectrogram shows a dashed "models hear below 8 kHz" line.
 
-**Done when:** a kinglet or waxwing recording played from a tab gets identified, and the 8 kHz line is visible.
+**Findings (measured Dec 16, 2026).**
+- **The Gemini models resample to 16 kHz themselves.** A 3 s clip costs the same tokens at 16, 32 or 48 kHz
+  (Decisions: 90 audio tokens; Flash: 25/s). A steady 12 kHz tone sent at 32 or 48 kHz scores
+  `any_sound = 0.23` on the Decisions API, the same as digital silence (0.20). Sending 32 kHz to Gemini
+  only doubles the upload, so we don't.
+- **Gemini Flash can't identify high-pitched singers.** Five Wikimedia Commons recordings (3× Golden-crowned
+  Kinglet, Cedar Waxwing, Blackpoll Warbler; 36–55 % of their energy is above 8 kHz), two runs each:
+  - at 16 kHz: 0/10 correct, usually "no bird heard";
+  - **½-speed trick** (32 kHz samples labelled as 16 kHz, prompt explains the octave shift): 0/10 correct,
+    and now often confidently wrong ("Tufted Titmouse, high", "Common Chaffinch, high"), at ~2× the tokens.
+    The model hears the bird but can't undo the shift. Not shipped: it would put wrong species on the life list.
+- The fast lane is borderline on these birds: `bird_present` 0.2–0.6 per 3 s window, so a 0.5 gate opens
+  only some of the time.
 
-## 1. BirdNET local lane for Bird Ear (M)
+**Done when** was met by item 1, not by Gemini: no Gemini setup we tried could identify a kinglet, and BirdNET,
+fed the 32 kHz stream, does.
 
-**Why.** BirdNET (Cornell Lab / TU Chemnitz) is a free, local bird-sound classifier for about 6,500 species. It is built
-for exactly this job and returns calibrated confidences. It's the "local model" counterpart to the
-Whisper option in the Lab.
+## 1. BirdNET local lane for Bird Ear (M) — done
 
-**Design.**
-- Run a sidecar: the `birdnet` Python package (TFLite) behind a tiny HTTP server, `BIRDNET_URL` in `.env`.
-  It needs **48 kHz, 3 s chunks** (depends on item 0) plus latitude/longitude and week-of-year for the range filter.
-- Server: make `/api/bird-id` provider-aware, mirroring `/api/listen` (`gemini` | `local`), and add the provider
-  picker to Bird Ear.
-- **Best of both:** run BirdNET first (fast, local, calibrated). Call Gemini only for the description and ID tip,
-  or when BirdNET's confidence is below 0.5. Show both answers side by side when they disagree.
+**Built.**
+- `birdnet/`: a Docker sidecar (Python 3.12, `birdnet==1.7.0`, BirdNET 3.0 acoustic + geo models on ONNX, Apache-2.0).
+  Standard-library HTTP server, one warm prediction session, `GET /health`, `GET /locate`, `POST /identify`.
+  Models and US ZIP centroids (Census 2025 Gazetteer) are baked into the image, so it runs offline and no ZIP leaves
+  the machine. `docker compose up -d birdnet`; `BIRDNET_URL` in `.env`.
+- BirdNET 3.0's native rate is **32 kHz**, exactly item 0's slow-lane stream, so the browser sends the clip unchanged.
+- `/api/bird-id` takes `provider`: `both` (default when the sidecar is up), `birdnet`, `gemini`. In `both`,
+  BirdNET runs first; Gemini gets a 16 kHz copy plus BirdNET's top scores and writes the description and tip.
+  `both` falls back to Gemini when the container is down; `birdnet` returns 503.
+- Location: the 📍 field takes a ZIP (or "lat, lon"). The geo model keeps only species expected there in the
+  current week (BirdNET's 48-week year); the hearing card lists what was skipped.
+- Life list: a BirdNET score ≥ 0.5 only. Gemini's species is shown as a suggestion ("Gemini heard it differently: …")
+  and reaches the life list only when BirdNET isn't configured at all.
+- UI: provider picker, ZIP feedback ("47.61, -122.34 · 366 species expected this week"), BirdNET score bars per
+  hearing, BirdNET node in the pipeline, a row in the latency ladder and the model map.
 
-**Open questions:** turn the 📍 text field into lat/lon (browser geolocation, with permission), or ask for coordinates?
-Package the sidecar with Docker?
+**Measured (Dec 16, 2026, Colima VM with 2 CPUs and 2 GB).** Same five Commons recordings as item 0, ZIP 98101:
+
+| | Correct | Wrong IDs on the life list | Latency |
+| --- | --- | --- | --- |
+| BirdNET only | 3/5 | 0 | ~110 ms |
+| BirdNET + Gemini | 3/5 | 0 (2 wrong Gemini fallbacks kept off) | 3–13 s |
+| Gemini only | 0/5 | 3 (all "high") | 3–7 s |
+
+The ZIP filter fixed one kinglet clip (it dropped the European Cirl Bunting and Flamecrest that outscored it). The
+Blackpoll Warbler isn't expected in Seattle in December, so it was filtered out, which is correct for that ZIP.
+End to end in the browser (kinglet recording as a fake mic): identified 3 times in 25 s, scores 0.82–0.93.
+Image 1.8 GB, container ~510 MB RAM, ready in under a second.
+
+**Streaming (added the same day).** `/api/bird-id` with `stream: true` answers in NDJSON: a `birdnet` line the
+moment BirdNET has a species, then a `final` line when Gemini is done. One upload. Each hearing card shows the race
+on one time axis (Gemini's bar grows live while it writes), and the latency ladder measures both in the browser.
+Typical: species on screen after 0.12–0.15 s, Gemini's words after 3–3.5 s (about 25× longer).
+
+**Follow-up.** Overlap segments by 1 s so a song cut at the boundary still gets a full 3 s window.
 
 ## 2. "What happened?" summaries (S)
 

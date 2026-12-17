@@ -1,19 +1,54 @@
 // AudioWorkletProcessor: downsamples the mic from the context's native rate
-// (44.1/48 kHz) to 16 kHz mono and posts ~50 ms batches of Float32 samples.
+// (44.1/48 kHz) to mono at one or more target rates.
+//
+// processorOptions.rates: [primary, ...extra], default [16000]. Every ~50 ms of primary
+// audio it posts { samples, rms, extra } where `samples` is at the primary rate and
+// `extra[i]` holds the matching stretch of audio at rates[i + 1].
+// A rate above the context's rate is capped at the context's rate (no upsampling).
 // Kept dependency-free: it's loaded as a raw asset via `?url`.
 
-const TARGET_RATE = 16000;
-const BATCH = 800; // 50 ms @ 16 kHz
+const BATCH_SECONDS = 0.05;
 
-class PcmDownsampler extends AudioWorkletProcessor {
-  constructor() {
-    super();
-    this.ratio = sampleRate / TARGET_RATE; // `sampleRate` is a worklet global
-    this.acc = 0; // running sum for the current output sample
+/** Box-filter decimator: averages every input sample that maps to one output sample. */
+class Decimator {
+  constructor(rate, capacity) {
+    this.ratio = Math.max(1, sampleRate / rate); // `sampleRate` is a worklet global
+    this.acc = 0;
     this.accCount = 0;
     this.pos = 0; // fractional position toward the next output sample
-    this.out = new Float32Array(BATCH);
-    this.outLen = 0;
+    this.out = new Float32Array(capacity);
+    this.len = 0;
+  }
+
+  /** Feeds one input sample; returns the new output sample or null. */
+  step(s) {
+    this.acc += s;
+    this.accCount++;
+    this.pos += 1;
+    if (this.pos < this.ratio) return null;
+    this.pos -= this.ratio;
+    const v = this.acc / this.accCount;
+    this.acc = 0;
+    this.accCount = 0;
+    if (this.len < this.out.length) this.out[this.len++] = v;
+    return v;
+  }
+
+  take() {
+    const out = this.out.slice(0, this.len);
+    this.len = 0;
+    return out;
+  }
+}
+
+class PcmDownsampler extends AudioWorkletProcessor {
+  constructor(options) {
+    super();
+    const rates = options?.processorOptions?.rates ?? [16000];
+    this.batch = Math.round(rates[0] * BATCH_SECONDS);
+    this.primary = new Decimator(rates[0], this.batch);
+    // Extra streams can run a few samples ahead of the primary batch; leave headroom.
+    this.extras = rates.slice(1).map((r) => new Decimator(r, Math.ceil(Math.min(r, sampleRate) * BATCH_SECONDS * 2) + 8));
     this.sumSq = 0;
   }
 
@@ -25,24 +60,16 @@ class PcmDownsampler extends AudioWorkletProcessor {
 
     for (let i = 0; i < ch0.length; i++) {
       const s = ch1 ? (ch0[i] + ch1[i]) * 0.5 : ch0[i];
-      // Box-filter decimation: average all input samples that map to one output sample.
-      this.acc += s;
-      this.accCount++;
-      this.pos += 1;
-      if (this.pos >= this.ratio) {
-        this.pos -= this.ratio;
-        const v = this.acc / this.accCount;
-        this.acc = 0;
-        this.accCount = 0;
-        this.out[this.outLen++] = v;
-        this.sumSq += v * v;
-        if (this.outLen === BATCH) {
-          const rms = Math.sqrt(this.sumSq / BATCH);
-          this.port.postMessage({ samples: this.out, rms }, [this.out.buffer]);
-          this.out = new Float32Array(BATCH);
-          this.outLen = 0;
-          this.sumSq = 0;
-        }
+      for (const d of this.extras) d.step(s);
+      const v = this.primary.step(s);
+      if (v === null) continue;
+      this.sumSq += v * v;
+      if (this.primary.len === this.batch) {
+        const samples = this.primary.take();
+        const extra = this.extras.map((d) => d.take());
+        const rms = Math.sqrt(this.sumSq / this.batch);
+        this.sumSq = 0;
+        this.port.postMessage({ samples, rms, extra }, [samples.buffer, ...extra.map((e) => e.buffer)]);
       }
     }
     return true;

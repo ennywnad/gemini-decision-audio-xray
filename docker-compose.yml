@@ -1,0 +1,15 @@
+# Local services for development. The web app and API still run with `npm run dev`.
+#
+#   docker compose up -d birdnet     # build (first time ~3 min) and start in the background
+#   docker compose logs -f birdnet   # watch it
+#   docker compose down              # stop and remove
+#
+# Then set BIRDNET_URL=http://127.0.0.1:8790 in .env.
+services:
+  birdnet:
+    build: ./birdnet
+    image: audio-xray-birdnet
+    ports:
+      - "127.0.0.1:8790:8790" # localhost only: the Node API is the only client
+    restart: unless-stopped
+    mem_limit: 1500m

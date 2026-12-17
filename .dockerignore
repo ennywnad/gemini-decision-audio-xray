@@ -3,3 +3,5 @@ dist
 .env
 .git
 *.md
+birdnet
+docker-compose.yml

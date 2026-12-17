@@ -51,9 +51,13 @@ async function openTab() {
  * 3 s ring buffer, and exposes an AnalyserNode for waveform drawing.
  * Must be called from a user gesture (iOS requires it to start the AudioContext).
  *
- * @param {{source?: "mic"|"tab", onLevel?: (rms:number)=>void, onSamples?: (s:Float32Array)=>void, onEnded?: ()=>void}} opts
+ * Pass `hiRate` (e.g. 32000) to also receive a higher-rate stream through `onHiSamples`.
+ * It's capped at the device rate; the returned `hiRate` is the rate actually delivered.
+ *
+ * @param {{source?: "mic"|"tab", hiRate?: number, onLevel?: (rms:number)=>void, onSamples?: (s:Float32Array)=>void,
+ *          onHiSamples?: (s:Float32Array)=>void, onEnded?: ()=>void}} opts
  */
-export async function startCapture({ source = "mic", onLevel, onSamples, onEnded } = {}) {
+export async function startCapture({ source = "mic", hiRate = 0, onLevel, onSamples, onHiSamples, onEnded } = {}) {
   const stream = source === "tab" ? await openTab() : await openMic();
 
   const ctx = new AudioContext({ latencyHint: "interactive" });
@@ -66,7 +70,9 @@ export async function startCapture({ source = "mic", onLevel, onSamples, onEnded
   analyser.fftSize = 2048;
   analyser.smoothingTimeConstant = 0.6;
 
+  const effectiveHiRate = hiRate ? Math.min(hiRate, ctx.sampleRate) : 0;
   const node = new AudioWorkletNode(ctx, "pcm-downsampler", {
+    processorOptions: { rates: effectiveHiRate ? [SAMPLE_RATE, effectiveHiRate] : [SAMPLE_RATE] },
     numberOfInputs: 1,
     numberOfOutputs: 0,
     channelCount: 2, // tab audio is often stereo; the worklet downmixes
@@ -77,6 +83,7 @@ export async function startCapture({ source = "mic", onLevel, onSamples, onEnded
   node.port.onmessage = (e) => {
     ring.push(e.data.samples);
     onSamples?.(e.data.samples);
+    if (effectiveHiRate) onHiSamples?.(e.data.extra[0]);
     onLevel?.(e.data.rms);
   };
 
@@ -99,5 +106,5 @@ export async function startCapture({ source = "mic", onLevel, onSamples, onEnded
     await ctx.close().catch(() => {});
   }
 
-  return { ring, analyser, stop, source };
+  return { ring, analyser, stop, source, hiRate: effectiveHiRate };
 }
