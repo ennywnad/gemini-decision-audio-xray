@@ -10,6 +10,10 @@ const multiPageRoutePlugin = () => ({
         req.url = req.url.replace("/ascii", "/ascii.html");
       } else if (req.url === "/animals" || req.url?.startsWith("/animals?")) {
         req.url = req.url.replace("/animals", "/animals.html");
+      } else if (req.url === "/lab" || req.url?.startsWith("/lab?")) {
+        req.url = req.url.replace("/lab", "/lab.html");
+      } else if (req.url === "/birds" || req.url?.startsWith("/birds?")) {
+        req.url = req.url.replace("/birds", "/birds.html");
       }
       next();
     });
@@ -33,6 +37,8 @@ export default defineConfig({
         main: resolve(import.meta.dirname, "index.html"),
         ascii: resolve(import.meta.dirname, "ascii.html"),
         animals: resolve(import.meta.dirname, "animals.html"),
+        lab: resolve(import.meta.dirname, "lab.html"),
+        birds: resolve(import.meta.dirname, "birds.html"),
       },
     },
   },

@@ -14,6 +14,51 @@ update every second from a single API call. The decision latency is shown in lar
 - **Auto-stop**: once sound has been heard, 3 s of silence (low RMS audio level) ends the session. If no sound is heard within 10 s, it also stops.
 - **✦ Fluid ASCII Art (`/ascii.html` or `/ascii`)**: a real-time 2D Eulerian fluid + curl-vorticity + Chladni standing-wave ASCII canvas driven by 60 fps WebAudio FFT analysis and 6 Gemini Decisions API questions (`ASCII_QUESTIONS` in `server/questions.js`) covering vocal tone & arousal, speaker count, spoken topic, music detection, and speaking vs. singing.
 
+## 🧪 Lab (`/lab.html` or `/lab`)
+
+A copy of X-Ray to iterate on. It shows **which engine does what**, with one capture feeding three lanes:
+
+| Lane | Engine | Cadence | What it gives |
+| --- | --- | --- | --- |
+| **Edge** | Plain DSP in the browser: YIN pitch + Krumhansl–Schmuckler key (`src/lab/edge-dsp.js`) | ~30×/s, no network | Note, cents off, musical key, in-tune % |
+| **Fast** | Gemini Decisions API: 9 questions in 1 call (`LAB_QUESTIONS`) | 1×/s, 3 s window | Speaking vs singing, adult/child voice, sound source, major/minor, style, mood, energy, pitch steadiness |
+| **Slow** | Generative model, `gemini-flash-latest` **or a local Whisper server** (`/api/listen`) | 6 s segments, **gated** by the fast lane | Transcript / lyrics, word counts, sound labels |
+
+- **Cascade gate:** a segment goes to the slow lane only if the fast lane heard words, singing or music. Silence and noise are never sent.
+- **Math vs model:** the edge key's major/minor and in-tune % are shown next to the Decisions model's answers.
+- **Memory:** a 30-minute timeline, digest, word counter and bird list, saved in `localStorage`.
+- **How it works:** a live pipeline diagram, a model map, a latency ladder, and the raw questions and responses.
+- **↺ Reset** (tap twice) clears the page and its memory **without stopping the mic**. The server keeps no session
+  state, so nothing needs restarting. Stopping and starting the mic keeps your history, so you can resume.
+
+### Local slow lane (Whisper)
+
+Any OpenAI-compatible `/v1/audio/transcriptions` server works: whisper.cpp, Speaches, LocalAI or LM Studio. With whisper.cpp:
+
+```bash
+brew install whisper-cpp
+# download a model, e.g. ggml-base.en.bin from huggingface.co/ggerganov/whisper.cpp
+whisper-server -m ggml-base.en.bin --port 8178 --inference-path /v1/audio/transcriptions
+```
+
+Then set `LOCAL_TRANSCRIBE_URL=http://127.0.0.1:8178/v1/audio/transcriptions` in `.env`. A "🏠" option appears in the
+Lab's *Slow lane* picker. The local lane returns words only.
+
+## 🐦 Bird Ear (`/birds.html` or `/birds`)
+
+The same three-lane pattern, tuned for birds:
+
+- **Edge:** a live spectrogram (0–11 kHz) and a DSP chirp detector (a loud, narrow peak at 1.5–10 kHz).
+- **Fast:** 6 Decisions questions every second (`BIRD_QUESTIONS`): bird present, family, song/call/alarm, how many,
+  ID quality, background.
+- **Slow:** `/api/bird-id` (Gemini) returns species, scientific name, alternatives, a sound description and an ID tip.
+  It runs **only when the fast lane hears a bird** (adjustable threshold). It's given your location and the month.
+- Each hearing has a ▶ replay of the 6 s clip that was sent. Medium/high-confidence IDs that passed the gate go on a
+  life list saved in the browser. **🔎 Identify now** forces the last 6 s through; forced IDs are shown but kept off
+  the life list.
+- Why the gate matters: a synthetic whistle scored `bird_present = 0.11` on the Decisions API, but the generative
+  model alone confidently named a species. The cascade keeps those guesses out.
+
 ## Run locally
 
 ```bash

@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#f7f5f0" />
+    <meta name="color-scheme" content="light" />
+    <title>Audio X-Ray Lab · three lanes of listening</title>
+    <meta
+      name="description"
+      content="A listening lab: in-browser pitch and key detection, 9 live Gemini Decisions every second, and a gated generative lane for words and lyrics."
+    />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧪</text></svg>" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/src/styles/index.css" />
+    <link rel="stylesheet" href="/src/styles/lab.css" />
+  </head>
+  <body>
+    <div class="bg-grid" aria-hidden="true"></div>
+    <div class="bg-glow" aria-hidden="true"></div>
+
+    <header class="console" id="hud">
+      <div class="console-top">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span class="brand-name">Audio <b>X-Ray</b> <i class="lab-badge">Lab</i></span>
+        </div>
+        <div class="console-top-right">
+          <a href="/" class="nav-link mono">← X-Ray</a>
+          <a href="/birds.html" class="nav-link mono">🐦 Birds</a>
+          <button type="button" class="nav-link mono reset-btn" id="reset-btn" title="Clear everything on this page: cards, feed, words, key, memory. The mic keeps running.">↺ Reset</button>
+          <div class="lane-lights mono" aria-label="Lane activity">
+            <span class="lane-light lane-edge" id="light-edge" title="Edge lane: DSP in your browser, ~30×/s">edge</span>
+            <span class="lane-light lane-fast" id="light-fast" title="Fast lane: Gemini Decisions API, 1×/s">fast</span>
+            <span class="lane-light lane-slow" id="light-slow" title="Slow lane: generative model, every 6 s when worth it">slow</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="console-main">
+        <div class="controls" role="group" aria-label="Audio source">
+          <button id="mic-btn" class="src-btn" type="button" data-source="mic" aria-pressed="false" aria-label="Listen to microphone">
+            <svg class="icon-mic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z"/></svg>
+            <svg class="icon-stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>
+            <span class="src-label">Mic</span>
+          </button>
+          <button id="tab-btn" class="src-btn" type="button" data-source="tab" aria-pressed="false" aria-label="Listen to audio from a browser tab" hidden>
+            <svg class="icon-tab" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm0 4v10h16V8H4Zm7 2.5 5 3.5-5 3.5v-7Z"/></svg>
+            <svg class="icon-stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>
+            <span class="src-label">Tab</span>
+          </button>
+        </div>
+
+        <div class="scope">
+          <canvas id="scope-wave" class="scope-wave" aria-hidden="true"></canvas>
+          <p class="status" id="status" role="status">Tap Mic or share a Tab</p>
+        </div>
+
+        <div class="speed" aria-label="Fast lane decision latency">
+          <span class="speed-label">decisions</span>
+          <span class="speed-num"><span id="hud-latency" class="mono">--</span><small>ms</small></span>
+          <canvas id="hud-spark" class="hud-spark" aria-hidden="true"></canvas>
+        </div>
+      </div>
+
+      <div class="console-foot">
+        <p class="substatus mono" id="substatus">3 lanes · edge DSP · Decisions API · generative ear</p>
+        <dl class="hud-stats mono">
+          <div><dt>p50</dt><dd id="hud-p50">--</dd></div>
+          <div><dt>e2e</dt><dd id="hud-rtt">--</dd></div>
+          <div><dt>tok</dt><dd id="hud-tokens">--</dd></div>
+          <div><dt>#</dt><dd id="hud-chunks">0</dd></div>
+          <div><dt>⏱</dt><dd id="hud-session">0:00</dd></div>
+        </dl>
+      </div>
+      <div class="console-opts mono">
+        <label class="toggle"><input type="checkbox" id="opt-ear" checked /> <span>Ear mode: keep listening through silence</span></label>
+        <label class="toggle"><input type="checkbox" id="opt-gate" checked /> <span>Cascade gate on slow lane</span></label>
+        <label class="toggle select">Slow lane: <select id="opt-provider"></select></label>
+      </div>
+    </header>
+
+    <nav class="jump mono" aria-label="Sections">
+      <a href="#now">Now</a><a href="#heard">Heard</a><a href="#memory">Memory</a><a href="#how">How it works</a>
+    </nav>
+
+    <main class="lab">
+      <h1 class="visually-hidden">Audio X-Ray Lab</h1>
+
+      <!-- ─────────────── NOW ─────────────── -->
+      <section id="now" class="lab-section">
+        <div class="lab-grid">
+          <article class="panel panel-edge">
+            <header class="panel-head">
+              <h2>Pitch &amp; key</h2>
+              <span class="lane-tag lane-edge mono" title="Pure math in your browser. No model, no network.">EDGE · DSP · no model</span>
+            </header>
+
+            <div class="keyline">
+              <div class="key-block">
+                <span class="mini-label mono">key (last ~12 s)</span>
+                <div class="key-name" id="key-name">—</div>
+                <div class="key-sub mono" id="key-sub">sing, hum or play something</div>
+                <div class="conf-bar"><i id="key-conf"></i></div>
+              </div>
+              <div class="note-block">
+                <span class="mini-label mono">note now</span>
+                <div class="note-name" id="note-name">—</div>
+                <div class="cents" aria-label="Cents off the nearest note">
+                  <span class="cents-zone"></span><span class="cents-needle" id="cents-needle"></span>
+                </div>
+                <div class="key-sub mono" id="note-sub">±0¢ · -- Hz</div>
+              </div>
+            </div>
+
+            <canvas id="pitch-trace" class="pitch-trace" aria-label="Pitch trace, last 10 seconds"></canvas>
+            <div class="chroma" id="chroma" aria-label="Pitch-class energy"></div>
+
+            <dl class="crosscheck mono">
+              <div><dt>in tune (±25¢)</dt><dd id="xc-tune">--</dd></div>
+              <div><dt>model: steadiness</dt><dd id="xc-steady">--</dd></div>
+              <div><dt>DSP mode</dt><dd id="xc-dspmode">--</dd></div>
+              <div><dt>model: major/minor</dt><dd id="xc-modelmode">--</dd></div>
+              <div class="xc-verdict"><dt>math vs model</dt><dd id="xc-agree">waiting…</dd></div>
+            </dl>
+          </article>
+
+          <article class="panel panel-fast">
+            <header class="panel-head">
+              <h2>Nine decisions, every second</h2>
+              <span class="lane-tag lane-fast mono" id="fast-tag" title="One Decisions API call answers all nine questions">FAST · gemini-decision-1 · 9 questions · 1 call/s</span>
+            </header>
+            <ul class="legend">
+              <li class="accent-cyan">Voice</li>
+              <li class="accent-lime">Sound</li>
+              <li class="accent-violet">Music</li>
+              <li class="accent-magenta">Feel</li>
+            </ul>
+            <div id="cards" class="cards lab-cards"></div>
+          </article>
+        </div>
+      </section>
+
+      <!-- ─────────────── HEARD ─────────────── -->
+      <section id="heard" class="lab-section">
+        <div class="lab-grid">
+          <article class="panel panel-slow">
+            <header class="panel-head">
+              <h2>What it heard</h2>
+              <span class="lane-tag lane-slow mono" id="slow-tag">SLOW · generative · every 6 s, gated</span>
+            </header>
+            <div class="seg-meter mono">
+              <span>next segment</span>
+              <div class="seg-track"><i id="seg-fill"></i></div>
+              <span id="seg-gate">gate: --</span>
+            </div>
+            <ol class="feed" id="feed" aria-live="polite">
+              <li class="feed-empty">Words, lyrics and notable sounds will show up here.</li>
+            </ol>
+          </article>
+
+          <article class="panel panel-words">
+            <header class="panel-head">
+              <h2>Words</h2>
+              <span class="lane-tag lane-local mono" title="Counting happens in your browser on the transcript">counted in-browser</span>
+            </header>
+            <form class="word-search" id="word-form">
+              <label class="mini-label mono" for="word-input">how many times did I hear…</label>
+              <div class="word-row">
+                <input id="word-input" type="text" placeholder="e.g. please" autocomplete="off" />
+                <output id="word-count" class="mono">--</output>
+              </div>
+            </form>
+            <div class="mini-label mono">top words (last 30 min)</div>
+            <div class="word-cloud" id="word-cloud"><span class="muted">no words yet</span></div>
+            <a class="side-link" href="/birds.html">
+              <span>🐦</span>
+              <span><b>Hear a bird?</b> Bird ID has its own page with a spectrogram, species ID and a life list.</span>
+              <span class="mono">Bird Ear →</span>
+            </a>
+          </article>
+        </div>
+      </section>
+
+      <!-- ─────────────── MEMORY ─────────────── -->
+      <section id="memory" class="lab-section">
+        <article class="panel panel-memory">
+          <header class="panel-head">
+            <h2>Memory <small class="mono">last 30 min · saved in this browser</small></h2>
+            <button class="ghost-btn mono" id="clear-memory" type="button">Clear memory</button>
+          </header>
+          <div id="timeline" aria-label="Timeline of what was heard. Hover for details"></div>
+          <div class="digest" id="digest"></div>
+        </article>
+      </section>
+
+      <!-- ─────────────── HOW IT WORKS ─────────────── -->
+      <section id="how" class="lab-section">
+        <article class="panel panel-how">
+          <header class="panel-head">
+            <h2>How it works <small class="mono">live pipeline</small></h2>
+          </header>
+          <p class="how-intro">
+            One microphone feeds <b>three lanes</b> that trade speed for depth. The edge lane is plain math in
+            your browser. The fast lane asks a <b>classifier</b> nine multiple-choice questions every second.
+            The slow lane uses a <b>generative model</b> for open-ended answers (words, lyrics, sound labels),
+            and runs only when the fast lane says something is worth hearing.
+          </p>
+          <div id="pipeline" class="pipeline"></div>
+
+          <h3 class="how-h3">Which engine does what</h3>
+          <div class="table-wrap">
+            <table class="model-map">
+              <thead>
+                <tr><th>Insight</th><th>Engine</th><th>Runs</th><th>Typical</th><th>Why this engine</th><th>Local swap</th></tr>
+              </thead>
+              <tbody>
+                <tr class="row-edge"><td>Note, pitch, cents off</td><td>YIN autocorrelation</td><td>browser</td><td id="mm-edge">&lt;1 ms</td><td>Exact physics; a model would only be slower and fuzzier.</td><td>already local</td></tr>
+                <tr class="row-edge"><td>Musical key</td><td>Chroma + Krumhansl–Schmuckler</td><td>browser</td><td>&lt;1 ms</td><td>Correlate 12 pitch-class energies with 24 key profiles.</td><td>already local</td></tr>
+                <tr class="row-fast"><td>Speaking / singing, who, source, mood, energy, major/minor, style, steadiness</td><td id="mm-fast-model">gemini-decision-1</td><td>cloud</td><td id="mm-fast">~600 ms</td><td>Calibrated probabilities for fixed choices; 9 questions share one audio encode.</td><td>YAMNet / AudioSet classifier (idea)</td></tr>
+                <tr class="row-gate"><td>Is this segment worth transcribing?</td><td>Rule on fast-lane output</td><td>browser</td><td>0 ms</td><td>Cheap classifier gates the expensive model (a cascade).</td><td>already local</td></tr>
+                <tr class="row-slow"><td>Words, lyrics, word counts</td><td id="mm-slow-model">gemini-flash-latest</td><td id="mm-slow-where">cloud</td><td id="mm-slow">~3 s</td><td>Open-ended text needs a generative / ASR model.</td><td><b>Whisper</b> via LOCAL_TRANSCRIBE_URL ✓</td></tr>
+                <tr class="row-slow"><td>Sound labels, notes</td><td>gemini-flash-latest</td><td>cloud</td><td>~3 s</td><td>Needs world knowledge, not a fixed list.</td><td>—</td></tr>
+                <tr class="row-slow"><td>Bird species</td><td colspan="5">Moved to <a href="/birds.html">Bird Ear</a>, its own page and three lanes.</td></tr>
+                <tr class="row-local"><td>Memory, timeline, digest</td><td>Plain JS + localStorage</td><td>browser</td><td>0 ms</td><td>Aggregation is bookkeeping, not inference.</td><td>already local</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3 class="how-h3">Latency ladder <small class="mono">log scale, this session</small></h3>
+          <div class="ladder" id="ladder"></div>
+
+          <h3 class="how-h3">On the wire</h3>
+          <details class="wire">
+            <summary class="mono">Questions sent to the Decisions API every second</summary>
+            <pre id="wire-questions" class="mono">loading…</pre>
+          </details>
+          <details class="wire">
+            <summary class="mono">Last Decisions API response</summary>
+            <pre id="wire-fast" class="mono">nothing yet</pre>
+          </details>
+          <details class="wire">
+            <summary class="mono">Last slow-lane response</summary>
+            <pre id="wire-slow" class="mono">nothing yet</pre>
+          </details>
+        </article>
+      </section>
+
+      <footer class="foot">
+        <p>
+          Voice type (adult / child) is a guess about how a voice sounds, not who it is. Audio is never stored on the
+          server; memory lives only in this browser.
+        </p>
+      </footer>
+    </main>
+
+    <dialog id="gate" class="gate">
+      <form method="dialog" id="gate-form">
+        <h2>Enter access code</h2>
+        <p>Ask the host for the access code to continue.</p>
+        <input id="gate-input" name="code" type="password" autocomplete="current-password" required placeholder="Access code" />
+        <p class="gate-error" id="gate-error" hidden>That code didn't work.</p>
+        <button id="gate-submit" type="submit" class="btn">Unlock</button>
+      </form>
+    </dialog>
+
+    <div class="toast" id="toast" role="alert" hidden></div>
+
+    <script type="module" src="/src/lab-main.js"></script>
+  </body>
+</html>

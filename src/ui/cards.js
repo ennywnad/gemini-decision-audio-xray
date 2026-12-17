@@ -1,13 +1,13 @@
 import { CATEGORIES, INSIGHTS, UNCERTAIN_BELOW } from "../insights.js";
 
 const pct = (p) => `${Math.round(p * 100)}`;
-const accentOf = Object.fromEntries(CATEGORIES.map((c) => [c.id, c.accent]));
 
 /** Builds one dense grid of compact chips (category = accent color). */
-export function mountCards(root) {
+export function mountCards(root, { insights = INSIGHTS, categories = CATEGORIES } = {}) {
+  const accentOf = Object.fromEntries(categories.map((c) => [c.id, c.accent]));
   const cards = new Map();
 
-  for (const ins of INSIGHTS) {
+  for (const ins of insights) {
     const card = document.createElement("article");
     card.className = `card card-${ins.type} accent-${accentOf[ins.category]} is-empty`;
     card.id = `card-${ins.key}`;

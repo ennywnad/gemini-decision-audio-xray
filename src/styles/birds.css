@@ -1,0 +1,101 @@
+/* Bird Ear — layered on index.css + lab.css */
+
+.bird-badge { color: var(--edge); font-size: 0.85em; }
+
+.console-opts .region input {
+  font: inherit;
+  width: 220px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line-hi);
+  background: var(--surface);
+}
+.console-opts input[type="range"] { width: 110px; accent-color: var(--edge); }
+.console-opts .ghost-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.bird-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+.spectrogram {
+  display: block;
+  width: 100%;
+  height: 260px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+.spec-help { margin: 8px 0 0; font-size: 12.5px; color: var(--text-dim); line-height: 1.45; }
+
+/* hearings */
+.hearing.is-pending { border-style: dashed; }
+.hearing-pending { margin: 8px 0 0; color: var(--slow); font-size: 14px; animation: armed 1.2s ease-in-out infinite; }
+.hearing-main { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-top: 6px; }
+.hearing-species { margin: 0; font-family: var(--serif); font-size: 28px; line-height: 1.05; }
+.hearing-species a { color: var(--text); text-decoration: none; border-bottom: 1px solid var(--line-hi); }
+.hearing-species a:hover { border-color: var(--edge); }
+.hearing-sci { margin: 2px 0 0; font-style: italic; color: var(--text-faint); font-size: 13px; }
+.hearing-tip { margin: 6px 0 0; font-size: 12.5px; color: var(--text-dim); }
+.hearing-forced { margin: 6px 0 0; font-size: 10.5px; color: var(--local); }
+.hearing.is-forced { border-left-color: var(--local); }
+.hearing-none { margin: 6px 0 0; font-size: 13px; color: var(--text-faint); }
+.hearing.is-none { opacity: 0.7; }
+.hearing .mini { font-size: 10px; color: var(--text-faint); align-self: center; }
+.hearing .replay { margin-top: 8px; }
+.conf-pill {
+  font-size: 10px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  border: 1px solid var(--line-hi);
+  white-space: nowrap;
+}
+.conf-high .conf-pill { color: #fff; background: var(--edge); border-color: var(--edge); }
+.conf-medium .conf-pill { color: var(--edge); border-color: var(--edge); }
+.conf-low .conf-pill { color: var(--local); border-color: var(--local); }
+.conf-high { border-left: 3px solid var(--edge); }
+.conf-medium { border-left: 3px solid color-mix(in srgb, var(--edge) 50%, transparent); }
+
+/* life list */
+.life-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.life-stats div {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-hi);
+  border: 1px solid var(--line);
+}
+.life-stats b { font-family: var(--serif); font-weight: 400; font-size: 26px; line-height: 1; }
+.life-stats span { font-size: 9.5px; color: var(--text-faint); text-transform: uppercase; letter-spacing: 0.06em; margin-top: 4px; }
+.life-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.life-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.life-list a { color: var(--text); text-decoration: none; }
+.life-list a:hover b { color: var(--edge); }
+.life-list i { color: var(--text-faint); font-size: 12px; }
+.life-list .mono { font-size: 11px; color: var(--text-dim); white-space: nowrap; }
+@media (max-width: 520px) { .life-stats { grid-template-columns: repeat(2, 1fr); } }
+
+.callout {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--edge) 6%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--edge) 30%, transparent);
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--text-dim);
+}
+.callout b { color: var(--text); }
+.callout .mono { font-size: 12px; color: var(--text); }

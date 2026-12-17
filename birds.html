@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#f7f5f0" />
+    <meta name="color-scheme" content="light" />
+    <title>Bird Ear · what's that bird?</title>
+    <meta
+      name="description"
+      content="Hold your phone toward a bird. A live spectrogram, six Gemini Decisions every second, and a gated species ID keep a life list of what you've heard."
+    />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐦</text></svg>" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/src/styles/index.css" />
+    <link rel="stylesheet" href="/src/styles/lab.css" />
+    <link rel="stylesheet" href="/src/styles/birds.css" />
+  </head>
+  <body>
+    <div class="bg-grid" aria-hidden="true"></div>
+    <div class="bg-glow" aria-hidden="true"></div>
+
+    <header class="console" id="hud">
+      <div class="console-top">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span class="brand-name">Bird <b>Ear</b> <i class="lab-badge bird-badge">what's that bird?</i></span>
+        </div>
+        <div class="console-top-right">
+          <a href="/lab.html" class="nav-link mono">← Lab</a>
+          <div class="lane-lights mono" aria-label="Lane activity">
+            <span class="lane-light lane-edge" id="light-edge" title="Edge lane: spectrogram + chirp detector in your browser">edge</span>
+            <span class="lane-light lane-fast" id="light-fast" title="Fast lane: Gemini Decisions API, 1×/s">fast</span>
+            <span class="lane-light lane-slow" id="light-slow" title="Slow lane: species ID, only when a bird is detected">slow</span>
+          </div>
+          <button type="button" class="nav-link mono reset-btn" id="reset-btn" title="Clear hearings, life list and cards. The mic keeps running.">↺ Reset</button>
+        </div>
+      </div>
+
+      <div class="console-main">
+        <div class="controls" role="group" aria-label="Audio source">
+          <button id="mic-btn" class="src-btn" type="button" data-source="mic" aria-pressed="false" aria-label="Listen to microphone">
+            <svg class="icon-mic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z"/></svg>
+            <svg class="icon-stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>
+            <span class="src-label">Mic</span>
+          </button>
+          <button id="tab-btn" class="src-btn" type="button" data-source="tab" aria-pressed="false" aria-label="Listen to a browser tab (e.g. a bird recording)" hidden>
+            <svg class="icon-tab" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm0 4v10h16V8H4Zm7 2.5 5 3.5-5 3.5v-7Z"/></svg>
+            <svg class="icon-stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>
+            <span class="src-label">Tab</span>
+          </button>
+        </div>
+
+        <div class="scope">
+          <canvas id="scope-wave" class="scope-wave" aria-hidden="true"></canvas>
+          <p class="status" id="status" role="status">Tap Mic and point it at the birds</p>
+        </div>
+
+        <div class="speed" aria-label="Fast lane decision latency">
+          <span class="speed-label">decisions</span>
+          <span class="speed-num"><span id="hud-latency" class="mono">--</span><small>ms</small></span>
+          <canvas id="hud-spark" class="hud-spark" aria-hidden="true"></canvas>
+        </div>
+      </div>
+
+      <div class="console-foot">
+        <p class="substatus mono" id="substatus">keeps listening until you stop it · birds sing in bursts</p>
+        <dl class="hud-stats mono">
+          <div><dt>p50</dt><dd id="hud-p50">--</dd></div>
+          <div><dt>e2e</dt><dd id="hud-rtt">--</dd></div>
+          <div><dt>tok</dt><dd id="hud-tokens">--</dd></div>
+          <div><dt>#</dt><dd id="hud-chunks">0</dd></div>
+          <div><dt>⏱</dt><dd id="hud-session">0:00</dd></div>
+        </dl>
+      </div>
+      <div class="console-opts mono">
+        <label class="toggle region">📍 <input type="text" id="opt-region" placeholder="Where are you? e.g. Seattle, WA" autocomplete="off" /></label>
+        <label class="toggle">Gate at bird ≥ <input type="range" id="opt-threshold" min="0.2" max="0.9" step="0.05" value="0.5" /> <b id="opt-threshold-val">0.50</b></label>
+        <button type="button" class="ghost-btn mono" id="force-btn" disabled title="Send the audio buffered so far for species ID, skipping the gate">🔎 Identify now</button>
+      </div>
+    </header>
+
+    <nav class="jump mono" aria-label="Sections">
+      <a href="#now">Now</a><a href="#heard">Heard</a><a href="#life">Life list</a><a href="#how">How it works</a>
+    </nav>
+
+    <main class="lab">
+      <h1 class="visually-hidden">Bird Ear</h1>
+
+      <section id="now" class="lab-section">
+        <div class="lab-grid">
+          <article class="panel panel-edge">
+            <header class="panel-head">
+              <h2>Spectrogram</h2>
+              <span class="lane-tag lane-edge mono" title="FFT in your browser. No model, no network.">EDGE · FFT · no model</span>
+            </header>
+            <canvas id="spectrogram" class="spectrogram" aria-label="Live spectrogram, 0 to 11 kHz"></canvas>
+            <p class="spec-help">Birdsong shows up as bright, thin strokes between 2 and 8 kHz. Voices sit low (under 1 kHz), and wind is a broad smear.</p>
+            <dl class="crosscheck mono">
+              <div><dt>DSP chirp score</dt><dd id="xc-chirp">--</dd></div>
+              <div><dt>model: bird</dt><dd id="xc-model">--</dd></div>
+              <div><dt>peak</dt><dd id="xc-peak">--</dd></div>
+              <div><dt>gate</dt><dd id="xc-gate">--</dd></div>
+              <div class="xc-verdict"><dt>math vs model</dt><dd id="xc-agree">waiting…</dd></div>
+            </dl>
+          </article>
+
+          <article class="panel panel-fast">
+            <header class="panel-head">
+              <h2>Six decisions, every second</h2>
+              <span class="lane-tag lane-fast mono" id="fast-tag">FAST · gemini-decision-1 · 6 questions · 1 call/s</span>
+            </header>
+            <ul class="legend">
+              <li class="accent-lime">Detect</li>
+              <li class="accent-cyan">Sound</li>
+              <li class="accent-magenta">Scene</li>
+            </ul>
+            <div id="cards" class="cards lab-cards bird-cards"></div>
+          </article>
+        </div>
+      </section>
+
+      <section id="heard" class="lab-section">
+        <div class="lab-grid">
+          <article class="panel panel-slow">
+            <header class="panel-head">
+              <h2>Hearings</h2>
+              <span class="lane-tag lane-slow mono" id="slow-tag">SLOW · gemini-flash-latest · only when a bird is detected</span>
+            </header>
+            <div class="seg-meter mono">
+              <span>next segment</span>
+              <div class="seg-track"><i id="seg-fill"></i></div>
+              <span id="seg-gate">gate: --</span>
+            </div>
+            <ol class="feed hearings" id="hearings" aria-live="polite">
+              <li class="feed-empty">When the fast lane hears a bird, the last 6 s go to species ID and land here, with a replay button.</li>
+            </ol>
+          </article>
+
+          <article class="panel panel-words" id="life">
+            <header class="panel-head">
+              <h2>Life list</h2>
+              <span class="lane-tag lane-local mono">saved in this browser</span>
+            </header>
+            <div class="life-stats mono" id="life-stats"></div>
+            <ol class="life-list" id="life-list"><li class="muted">No species yet.</li></ol>
+          </article>
+        </div>
+      </section>
+
+      <section id="how" class="lab-section">
+        <article class="panel panel-how">
+          <header class="panel-head">
+            <h2>How it works <small class="mono">live pipeline</small></h2>
+          </header>
+          <p class="how-intro">
+            The same three-lane pattern as the Lab, tuned for birds. The spectrogram and chirp detector are plain FFT math.
+            A <b>classifier</b> (Decisions API) answers six fixed questions every second. A <b>generative model</b> names the
+            species, but only for segments the classifier says contain a real bird.
+          </p>
+          <div class="callout">
+            <b>Why the gate matters (measured while building this).</b> A synthetic two-note whistle was sent to both
+            models. The Decisions API said <span class="mono">bird_present = 0.11</span> (no bird). Asked on its own, the
+            generative model confidently answered <span class="mono">"Cedar Waxwing", high confidence</span>. With the
+            cascade in place, the whistle never reaches species ID, so the cheap, calibrated classifier also filters out
+            the expensive model's confident guesses.
+          </div>
+          <div id="pipeline" class="pipeline"></div>
+
+          <h3 class="how-h3">Which engine does what</h3>
+          <div class="table-wrap">
+            <table class="model-map">
+              <thead>
+                <tr><th>Insight</th><th>Engine</th><th>Runs</th><th>Typical</th><th>Why this engine</th><th>Local swap</th></tr>
+              </thead>
+              <tbody>
+                <tr class="row-edge"><td>Spectrogram, peak frequency, chirp score</td><td>FFT + peak prominence</td><td>browser</td><td id="mm-edge">&lt;1 ms</td><td>Physics: a bird call is a loud, narrow peak at 2–8 kHz.</td><td>already local</td></tr>
+                <tr class="row-fast"><td>Bird?, family, song / call / alarm, how many, ID quality, background</td><td id="mm-fast-model">gemini-decision-1</td><td>cloud</td><td id="mm-fast">~400 ms</td><td>Fixed choices with calibrated probabilities, cheap enough to run every second.</td><td>YAMNet (AudioSet has bird classes)</td></tr>
+                <tr class="row-gate"><td>Worth identifying?</td><td>bird ≥ threshold</td><td>browser</td><td>0 ms</td><td>Stops silence, speech and fake chirps from reaching the expensive model.</td><td>already local</td></tr>
+                <tr class="row-slow"><td>Species, scientific name, alternatives, ID tip</td><td>gemini-flash-latest</td><td>cloud</td><td id="mm-slow">~3–5 s</td><td>Open set (~11,000 species) plus place and season reasoning.</td><td><b>BirdNET</b> (planned)</td></tr>
+                <tr class="row-local"><td>Life list, replays</td><td>localStorage + in-memory WAV</td><td>browser</td><td>0 ms</td><td>Bookkeeping, not inference.</td><td>already local</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3 class="how-h3">Latency ladder <small class="mono">log scale, this session</small></h3>
+          <div class="ladder" id="ladder"></div>
+
+          <h3 class="how-h3">On the wire</h3>
+          <details class="wire">
+            <summary class="mono">Questions sent to the Decisions API every second</summary>
+            <pre id="wire-questions" class="mono">loading…</pre>
+          </details>
+          <details class="wire">
+            <summary class="mono">Last Decisions API response</summary>
+            <pre id="wire-fast" class="mono">nothing yet</pre>
+          </details>
+          <details class="wire">
+            <summary class="mono">Last species-ID response</summary>
+            <pre id="wire-slow" class="mono">nothing yet</pre>
+          </details>
+        </article>
+      </section>
+
+      <footer class="foot">
+        <p>Species IDs are suggestions, so confirm with your eyes or a field guide. Audio stays in this tab; only gated 6 s segments are sent for ID.</p>
+      </footer>
+    </main>
+
+    <dialog id="gate" class="gate">
+      <form method="dialog" id="gate-form">
+        <h2>Enter access code</h2>
+        <p>Ask the host for the access code to continue.</p>
+        <input id="gate-input" name="code" type="password" autocomplete="current-password" required placeholder="Access code" />
+        <p class="gate-error" id="gate-error" hidden>That code didn't work.</p>
+        <button id="gate-submit" type="submit" class="btn">Unlock</button>
+      </form>
+    </dialog>
+
+    <div class="toast" id="toast" role="alert" hidden></div>
+
+    <script type="module" src="/src/birds-main.js"></script>
+  </body>
+</html>

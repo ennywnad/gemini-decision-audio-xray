@@ -203,3 +203,183 @@ export const ANIMAL_QUESTIONS = {
 };
 
 
+
+// ── Audio X-Ray Lab (/lab) ─────────────────────────────────────────────────
+// The "fast lane": 9 questions answered in ONE Decisions call every second.
+// Several of these also act as a cheap gate for the slower generative "listen" lane.
+export const LAB_QUESTIONS = {
+  contains_speech: {
+    type: "noul",
+    instructions: "Does this audio clip contain human speech or sung words?",
+    criteria: {
+      true_description: "A human is audibly speaking or singing words, even briefly or quietly.",
+      false_description: "Only noise, instrumental music, animal sounds, silence, or wordless sounds.",
+    },
+  },
+  vocal_mode: {
+    type: "choice",
+    instructions: "How is the main human voice in this clip being used?",
+    criteria: {
+      speaking: "Ordinary spoken speech or conversation.",
+      singing: "Melodic singing with sustained, pitched notes.",
+      humming_whistling: "Humming, whistling, or wordless melodic vocalizing.",
+      rap_chant: "Rhythmic rapping, chanting, or cadenced spoken word.",
+      none: "No human voice is present.",
+    },
+  },
+  who_is_vocalizing: {
+    type: "choice",
+    instructions: "Whose voice is most prominent in this clip?",
+    criteria: {
+      adult_feminine: "An adult voice that sounds feminine.",
+      adult_masculine: "An adult voice that sounds masculine.",
+      child: "The voice of a child.",
+      mixed_group: "Two or more people of clearly different voice types together.",
+      none: "No human voice is present.",
+    },
+  },
+  sound_source: {
+    type: "choice",
+    instructions: "What is the main source of sound in this clip?",
+    criteria: {
+      live_voice: "A person speaking, singing, or vocalizing live in the room.",
+      recorded_music: "Recorded or played music: a song, instruments, or a beat.",
+      bird: "A bird singing, chirping, or calling.",
+      pet_animal: "A dog, cat, or other non-bird animal.",
+      household: "Household or kitchen sounds: dishes, appliances, doors, water running.",
+      traffic_outdoor: "Traffic, vehicles, wind, rain, or other outdoor ambience.",
+      quiet_room: "Near-silence or quiet room tone with no clear source.",
+    },
+  },
+  music_mode: {
+    type: "choice",
+    instructions: "If there is music or singing, does the melody sound major (bright) or minor (dark)?",
+    criteria: {
+      major: "Bright, happy, or resolved-sounding: a major key.",
+      minor: "Dark, sad, tense, or wistful-sounding: a minor key.",
+      no_melody: "No clear melody or harmony is audible.",
+    },
+  },
+  music_style: {
+    type: "choice",
+    instructions: "What style of music or singing is this, if any?",
+    criteria: {
+      pop: "Pop or contemporary radio music.",
+      rock: "Rock, punk, or guitar-driven band music.",
+      hiphop_rnb: "Hip-hop, rap, R&B, or soul.",
+      classical_choral: "Classical, orchestral, opera, or choral music.",
+      folk_acoustic: "Folk, country, or acoustic singer-songwriter.",
+      childrens_song: "A children's song, nursery rhyme, or playful sing-along.",
+      electronic: "Electronic, dance, or synth-driven music.",
+      none: "There is no music or singing in this clip.",
+    },
+  },
+  vocal_mood: {
+    type: "choice",
+    instructions: "What is the emotional mood of the main voice or music?",
+    criteria: {
+      joyful: "Happy, playful, excited, or laughing.",
+      calm: "Calm, gentle, relaxed, or soothing.",
+      focused: "Matter-of-fact, explanatory, or concentrated.",
+      tense: "Frustrated, stressed, upset, or arguing.",
+      sad: "Sad, tender, tired, or wistful.",
+    },
+  },
+  energy: {
+    type: "score",
+    instructions: "How energetic or intense is the sound in this clip?",
+    criteria: [
+      "Still: silent or barely audible.",
+      "Soft: quiet and gentle.",
+      "Moderate: normal everyday energy.",
+      "Lively: loud, animated, or expressive.",
+      "Intense: shouting, belting, or very loud.",
+    ],
+  },
+  singing_steadiness: {
+    type: "score",
+    instructions: "If someone is singing or humming, how steady and in tune does their pitch sound?",
+    criteria: [
+      "Not applicable: nobody is singing or humming.",
+      "Wobbly: pitch wanders a lot and misses notes.",
+      "Okay: mostly finds the notes with some drift.",
+      "Solid: steady, confident pitch with small slips.",
+      "Excellent: precise, controlled, and in tune.",
+    ],
+  },
+};
+
+// ── Bird Ear (/birds) ──────────────────────────────────────────────────────
+// Fast lane for the bird page. The Decisions API can't name a species from an open set,
+// but it can say "is there a bird", what kind of sound it is, and a coarse family.
+// The family + bird_present answers gate the slower species-ID call.
+export const BIRD_QUESTIONS = {
+  bird_present: {
+    type: "noul",
+    instructions: "Can a real, live bird be heard singing, chirping, or calling anywhere in this clip?",
+    criteria: {
+      true_description: "A real bird song, chirp, tweet, trill, caw, coo, or call is audible, even faintly in the background.",
+      false_description: "No real bird sounds. Speech, music, or a person imitating or talking about birds does not count.",
+    },
+  },
+  bird_family: {
+    type: "choice",
+    instructions: "If a bird is audible, which group of birds does it most sound like?",
+    criteria: {
+      songbird: "A small songbird: robin, sparrow, finch, warbler, wren, thrush, or similar melodic singer.",
+      corvid: "A crow, raven, jay, or magpie: harsh caws, squawks, or rattles.",
+      dove_pigeon: "A dove or pigeon: soft cooing.",
+      woodpecker: "A woodpecker or flicker: drumming, pecking, or sharp calls.",
+      owl: "An owl: hoots or screeches.",
+      waterbird: "A duck, goose, gull, heron, or shorebird.",
+      raptor: "A hawk, eagle, or falcon: high screams or whistles.",
+      parrot_exotic: "A parrot, parakeet, cockatoo, or pet/exotic bird.",
+      poultry: "A chicken, rooster, or turkey.",
+      no_bird: "No bird is audible.",
+    },
+  },
+  call_type: {
+    type: "choice",
+    instructions: "What kind of bird sound is this?",
+    criteria: {
+      song: "A song: a longer, patterned, musical phrase, often repeated.",
+      call: "A call: short chips, chirps, or single notes.",
+      alarm: "An alarm or scold: harsh, rapid, agitated notes.",
+      chorus: "Many birds singing together (a dawn chorus or a flock).",
+      mechanical: "Non-vocal sounds: drumming, wing beats, or pecking.",
+      none: "No bird sound.",
+    },
+  },
+  bird_count: {
+    type: "choice",
+    instructions: "How many different birds seem to be making sounds?",
+    criteria: {
+      one: "One bird.",
+      few: "Two or three birds.",
+      many: "Many birds or a flock.",
+      none: "No birds.",
+    },
+  },
+  backdrop: {
+    type: "choice",
+    instructions: "What else is in the background of this clip?",
+    criteria: {
+      quiet: "Mostly quiet: a calm outdoor or indoor background.",
+      wind_rain: "Wind, rain, rustling leaves, or water.",
+      traffic: "Traffic, engines, or machinery.",
+      people: "People talking or other human activity.",
+      music: "Music playing.",
+    },
+  },
+  listening_quality: {
+    type: "score",
+    instructions: "How clearly can the bird sounds be heard for identification?",
+    criteria: [
+      "No bird sound at all.",
+      "Very faint or buried in noise.",
+      "Audible but partly masked.",
+      "Clear.",
+      "Crisp and close: excellent for identification.",
+    ],
+  },
+};

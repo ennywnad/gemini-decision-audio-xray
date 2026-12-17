@@ -39,6 +39,15 @@ export const checkAccessCode = () => post("/api/auth");
 
 /** @returns {Promise<{seq:number, latencyMs:number, answers:object|null, usage:object|null, promptFeedback:object|null}>} */
 export const analyzeChunk = (seq, audioB64, signal, mode = "xray") => {
-  const endpoint = mode === "ascii" ? "/api/ascii" : mode === "animals" ? "/api/animals" : "/api/xray";
+  const endpoint =
+    mode === "ascii" ? "/api/ascii" : mode === "animals" ? "/api/animals" : mode === "lab" ? "/api/lab" : mode === "birds" ? "/api/birds" : "/api/xray";
   return post(endpoint, { seq, audio: audioB64, mimeType: "audio/wav", mode }, signal);
 };
+
+/** Lab "listen" lane: generative transcription / bird ID of a longer, gated segment. */
+export const listenSegment = (seq, audioB64, context, provider, signal) =>
+  post("/api/listen", { seq, audio: audioB64, context, provider }, signal);
+
+/** Bird Ear slow lane: species ID of a gated segment. */
+export const identifyBird = (seq, audioB64, { region, hint } = {}, signal) =>
+  post("/api/bird-id", { seq, audio: audioB64, region, hint }, signal);
