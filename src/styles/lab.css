@@ -268,8 +268,44 @@
 .crosscheck dt { color: var(--text-faint); }
 .crosscheck dd { margin: 0; font-weight: 600; }
 .crosscheck .xc-verdict { grid-column: 1 / -1; }
-#xc-agree.is-agree { color: var(--edge); }
-#xc-agree.is-disagree { color: var(--local); }
+#xc-agree.is-agree, .xc-agree.is-agree { color: var(--edge); }
+#xc-agree.is-disagree, .xc-agree.is-disagree { color: var(--local); }
+
+/* tempo: BPM readout, a dot that flashes on predicted beats, and a 1-2-3-4 counter */
+.tempo-line {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  grid-template-areas: "dot read count" "dot sub sub";
+  align-items: center;
+  gap: 2px 12px;
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-hi);
+  border: 1px solid var(--line);
+}
+.tempo-line .mini-label { margin: 0 0 2px; }
+.beat-dot {
+  grid-area: dot;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--bg-subtle);
+  border: 2px solid var(--line-hi);
+  transition: transform 0.18s var(--ease-out), background 0.18s;
+}
+.tempo-line.is-locked .beat-dot { border-color: var(--edge); }
+.beat-dot.on { background: var(--edge); transform: scale(1.25); transition: none; }
+.tempo-read { grid-area: read; }
+.tempo-bpm { font-family: var(--serif); font-weight: 400; font-size: 34px; line-height: 1; font-variant-numeric: tabular-nums; }
+.tempo-unit { font-size: 11px; color: var(--text-faint); }
+.tempo-line.is-unsure .tempo-bpm { opacity: 0.4; }
+.tempo-sub { grid-area: sub; margin-top: 2px; }
+.beat-count { grid-area: count; justify-self: end; display: flex; gap: 6px; }
+.beat-count i { width: 10px; height: 10px; border-radius: 50%; background: var(--bg-subtle); border: 1px solid var(--line-hi); }
+.beat-count i.on { background: var(--edge); border-color: var(--edge); }
+.beat-count i:first-child.on { transform: scale(1.3); }
+@media (prefers-reduced-motion: reduce) { .beat-dot.on { transform: none; } }
 
 /* ── Fast panel ─────────────────────────────────────────────────────────── */
 .panel-fast .legend { margin: 0 0 10px; }
@@ -419,6 +455,7 @@ button.chip:hover { border-color: var(--line-hi); }
 }
 .tl-plot canvas { display: block; width: 100%; height: 30px; border-radius: 5px; }
 .tl-row[data-track="key"] canvas { height: 24px; }
+.tl-row[data-track="bpm"] canvas { height: 36px; }
 .tl-legend {
   display: flex;
   flex-wrap: wrap;

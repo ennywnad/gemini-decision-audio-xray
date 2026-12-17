@@ -13,6 +13,7 @@ import { requireAccessCode } from "./ui/access-gate.js";
 import { armConfirm } from "./ui/confirm-button.js";
 import { LAB_INSIGHTS, LAB_CATEGORIES } from "./lab/lab-insights.js";
 import { createEdgeDsp } from "./lab/edge-dsp.js";
+import { createTempo, bpmBucket } from "./lab/tempo.js";
 import { ListenLoop, SEGMENT_SECONDS } from "./lab/listen-loop.js";
 import { createMemory } from "./lab/memory.js";
 import { buildRecapInput } from "./lab/recap.js";
@@ -50,6 +51,7 @@ let activeSource = null;
 let capture = null;
 let fast = null;
 let edge = null;
+let tempo = null;
 let listen = null;
 let wakeLock = null;
 let accessRequired = false;
@@ -62,6 +64,7 @@ let slowSent = 0;
 let slowSkipped = 0;
 let lastGateReason = "--";
 let lastKey = null;
+let lastTempo = null; // latest tempo result with a steady beat, or null
 let lastPitchAt = 0;
 let tickVoiced = 0; // edge frames since the last fast tick (feeds memory's in-tune)
 let tickInTune = 0;
@@ -210,9 +213,91 @@ function onEdgeFrame(f) {
   pipeline.set("edge.yin", f.pitch ? `${f.pitch.hz.toFixed(1)} Hz` : "unvoiced");
   pipeline.set("edge.key", f.key ? `${f.key.name} · r ${f.key.r.toFixed(2)}` : "listening");
   pipeline.set("edge.ui", `${f.stats.msPerFrame.toFixed(2)} ms/frame`);
-  pipeline.flow("edge", ["src", "fft", "yin", "key", "ui"], 25);
+  pipeline.flow("edge", ["src", "fft", "yin", "key", "beat", "ui"], 25);
   ladder.set("edge", f.stats.msPerFrame);
   $("mm-edge").textContent = `${f.stats.msPerFrame.toFixed(2)} ms`;
+}
+
+// ── Tempo (edge lane) ──────────────────────────────────────────────────────
+const BEAT_WORDS = ["no beat", "slow", "moderate", "upbeat", "fast"];
+let beatIndex = -1;
+let lastCountedBeat = 0;
+
+function onTempo(r) {
+  const t0 = performance.now();
+  const steady = r?.bpm && r.steady;
+  lastTempo = steady ? r : null;
+  $("tempo-bpm").textContent = r?.bpm ? String(steady ? r.smoothBpm : r.bpm) : "—";
+  $("tempo-line").classList.toggle("is-locked", Boolean(steady));
+  $("tempo-line").classList.toggle("is-unsure", Boolean(r?.bpm && !steady));
+  $("tempo-sub").textContent = !r
+    ? tempo
+      ? "listening for a beat…"
+      : "clap, tap or play music"
+    : r.bpm
+      ? `${steady ? "steady" : "settling"} · strength ${Math.min(1, r.strength).toFixed(2)} · ${BEAT_WORDS[bpmBucket(r.smoothBpm)]}`
+      : "no steady beat";
+  $("xc-bpm").textContent = steady ? `${r.smoothBpm} BPM (${BEAT_WORDS[bpmBucket(r.smoothBpm)]})` : "no beat";
+  pipeline.set("edge.beat", steady ? `${r.smoothBpm} BPM` : r?.bpm ? `${r.bpm}?` : "no beat");
+  const ms = performance.now() - t0;
+  $("mm-tempo").textContent = "<1 ms";
+  if (ms > 1) $("mm-tempo").textContent = `${ms.toFixed(1)} ms`;
+}
+
+/** Pulses the dot and steps the 1-2-3-4 counter on predicted beats, between estimates. */
+function beatLoop() {
+  if (!tempo) {
+    $("beat-dot").classList.remove("on");
+    for (const i of $("beat-count").children) i.classList.remove("on");
+    beatIndex = -1;
+    return;
+  }
+  const r = lastTempo;
+  if (r) {
+    const now = performance.now();
+    const n = Math.floor((now - r.lastBeatAt) / r.periodMs);
+    const since = now - (r.lastBeatAt + n * r.periodMs);
+    const on = since < Math.min(120, r.periodMs * 0.3);
+    $("beat-dot").classList.toggle("on", on);
+    const beatAt = r.lastBeatAt + n * r.periodMs;
+    if (beatAt - lastCountedBeat > r.periodMs * 0.5) {
+      // a counter, not the bar's real downbeat: it just ticks 1-2-3-4 on each beat
+      lastCountedBeat = beatAt;
+      beatIndex = (beatIndex + 1) % 4;
+      [...$("beat-count").children].forEach((el, i) => el.classList.toggle("on", i === beatIndex));
+    }
+  } else if (beatIndex !== -1) {
+    $("beat-dot").classList.remove("on");
+    for (const i of $("beat-count").children) i.classList.remove("on");
+    beatIndex = -1;
+  }
+  requestAnimationFrame(beatLoop);
+}
+
+/** The model's beat-speed score (0–4) next to the measured BPM, bucketed the same way. */
+function tempoCrossCheck(st) {
+  const el = $("xc-tempo-agree");
+  if (!st) return;
+  const model = Math.round(st.score ?? 0);
+  $("xc-beat").textContent = `${BEAT_WORDS[model]} (${(st.score ?? 0).toFixed(1)}/4)`;
+  const tr = tempo?.result;
+  if (!tr || (tr.bpm && !lastTempo)) {
+    el.textContent = "waiting for the beat tracker…"; // first ~4 s, or a beat that hasn't settled
+    el.className = "xc-agree";
+    return;
+  }
+  const math = lastTempo ? bpmBucket(lastTempo.smoothBpm) : 0;
+  if (!lastTempo && model === 0) {
+    el.textContent = "agree: no steady beat";
+    el.className = "xc-agree";
+    return;
+  }
+  const diff = Math.abs(math - model);
+  el.textContent =
+    diff === 0
+      ? `agree: both hear ${BEAT_WORDS[math]}`
+      : `${diff === 1 ? "close" : "disagree"}: math ${lastTempo ? `${lastTempo.smoothBpm} BPM` : "no beat"}, model ${BEAT_WORDS[model]}`;
+  el.className = `xc-agree ${diff === 0 ? "is-agree" : diff === 1 ? "" : "is-disagree"}`;
 }
 
 // ── Fast lane rendering ─────────────────────────────────────────────────────
@@ -231,7 +316,8 @@ function onFastResult(res) {
   hud.record(res);
   absorbEvidence(a);
 
-  memory.tick(a, { key: lastKey, inTune: tickVoiced > 5 ? tickInTune / tickVoiced : null });
+  memory.tick(a, { key: lastKey, inTune: tickVoiced > 5 ? tickInTune / tickVoiced : null, bpm: lastTempo?.smoothBpm ?? null });
+  tempoCrossCheck(a?.beat_speed);
   tickVoiced = tickInTune = 0;
 
   // math vs model cross-check
@@ -387,6 +473,8 @@ function resetAll() {
   hud.reset();
   trace.clear();
   edge?.resetKey();
+  tempo?.reset();
+  onTempo(null);
   chromaView.update(new Array(12).fill(0), null);
   lastKey = null;
   recentFrames.length = 0;
@@ -396,11 +484,12 @@ function resetAll() {
   evidence = freshEvidence();
   for (const [id, text] of [
     ["key-name", "—"], ["note-name", "—"], ["key-sub", "sing, hum or play something"], ["note-sub", "±0¢ · -- Hz"],
-    ["xc-tune", "--"], ["xc-steady", "--"], ["xc-dspmode", "--"], ["xc-modelmode", "--"], ["xc-agree", "waiting…"],
+    ["xc-tune", "--"], ["xc-steady", "--"], ["xc-dspmode", "--"], ["xc-modelmode", "--"], ["xc-agree", "waiting…"], ["xc-bpm", "--"], ["xc-beat", "--"], ["xc-tempo-agree", "waiting…"],
     ["wire-fast", "nothing yet"], ["wire-slow", "nothing yet"], ["seg-gate", "gate: --"], ["hud-session", "0:00"],
   ]) $(id).textContent = text;
   $("key-conf").style.width = "0%";
   $("xc-agree").className = "";
+  $("xc-tempo-agree").className = "xc-agree";
   $("word-input").value = "";
   countWord();
   updateGateMetric();
@@ -677,6 +766,7 @@ async function start(source) {
     startCapture({
       source,
       onSamples: (s) => {
+        if (tempo?.push(s)) onTempo(tempo.result);
         listen?.push(s);
         if (listen) {
           $("seg-fill").style.width = `${(listen.fill * 100).toFixed(1)}%`;
@@ -724,6 +814,9 @@ async function start(source) {
   sessionStart = Date.now();
 
   edge = createEdgeDsp(capture.analyser, { onFrame: onEdgeFrame });
+  tempo = createTempo({ sampleRate: SAMPLE_RATE });
+  lastTempo = null;
+  requestAnimationFrame(beatLoop);
 
   fast = new LiveLoop({
     ring: capture.ring,
@@ -774,6 +867,8 @@ async function stop(message = "Stopped", sub = "Tap Mic or Tab to listen again")
   listen = null;
   edge?.stop();
   edge = null;
+  tempo = null;
+  onTempo(null);
   scope.detach();
   await capture?.stop();
   capture = null;
@@ -806,7 +901,7 @@ getHealth()
   .then((h) => {
     health = h;
     accessRequired = h.accessCodeRequired;
-    $("fast-tag").textContent = `FAST · ${h.model} · 9 questions · 1 call/s`;
+    $("fast-tag").textContent = `FAST · ${h.model} · 10 questions · 1 call/s`;
     $("mm-fast-model").textContent = h.model;
     pipeline.engine("fast.model", h.model);
     const providers = h.listenProviders ?? [];

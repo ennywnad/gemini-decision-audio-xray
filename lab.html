@@ -118,6 +118,16 @@
               </div>
             </div>
 
+            <div class="tempo-line" id="tempo-line">
+              <span class="beat-dot" id="beat-dot" aria-hidden="true"></span>
+              <div class="tempo-read">
+                <span class="mini-label mono">tempo (last ~6 s)</span>
+                <div><b class="tempo-bpm" id="tempo-bpm">—</b> <span class="tempo-unit mono">BPM</span></div>
+              </div>
+              <div class="beat-count" id="beat-count" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+              <div class="key-sub mono tempo-sub" id="tempo-sub">clap, tap or play music</div>
+            </div>
+
             <canvas id="pitch-trace" class="pitch-trace" aria-label="Pitch trace, last 10 seconds"></canvas>
             <div class="chroma" id="chroma" aria-label="Pitch-class energy"></div>
 
@@ -127,13 +137,16 @@
               <div><dt>DSP mode</dt><dd id="xc-dspmode">--</dd></div>
               <div><dt>model: major/minor</dt><dd id="xc-modelmode">--</dd></div>
               <div class="xc-verdict"><dt>math vs model</dt><dd id="xc-agree">waiting…</dd></div>
+              <div><dt>DSP tempo</dt><dd id="xc-bpm">--</dd></div>
+              <div><dt>model: beat speed</dt><dd id="xc-beat">--</dd></div>
+              <div class="xc-verdict"><dt>tempo: math vs model</dt><dd id="xc-tempo-agree" class="xc-agree">waiting…</dd></div>
             </dl>
           </article>
 
           <article class="panel panel-fast">
             <header class="panel-head">
-              <h2>Nine decisions, every second</h2>
-              <span class="lane-tag lane-fast mono" id="fast-tag" title="One Decisions API call answers all nine questions">FAST · gemini-decision-1 · 9 questions · 1 call/s</span>
+              <h2>Ten decisions, every second</h2>
+              <span class="lane-tag lane-fast mono" id="fast-tag" title="One Decisions API call answers all ten questions">FAST · gemini-decision-1 · 10 questions · 1 call/s</span>
             </header>
             <ul class="legend">
               <li class="accent-cyan">Voice</li>
@@ -218,7 +231,7 @@
           </header>
           <p class="how-intro">
             One microphone feeds <b>three lanes</b> that trade speed for depth. The edge lane is plain math in
-            your browser. The fast lane asks a <b>classifier</b> nine multiple-choice questions every second.
+            your browser. The fast lane asks a <b>classifier</b> ten multiple-choice questions every second.
             The slow lane uses a <b>generative model</b> for open-ended answers (words, lyrics, sound labels),
             and runs only when the fast lane says something is worth hearing.
           </p>
@@ -232,8 +245,9 @@
               </thead>
               <tbody>
                 <tr class="row-edge"><td>Note, pitch, cents off</td><td>YIN autocorrelation</td><td>browser</td><td id="mm-edge">&lt;1 ms</td><td>Exact physics; a model would only be slower and fuzzier.</td><td>already local</td></tr>
+                <tr class="row-edge"><td>Tempo (BPM) and where the beats fall</td><td>Spectral flux + autocorrelation</td><td>browser</td><td id="mm-tempo">&lt;1 ms</td><td>A beat is a repeating onset; counting it is arithmetic.</td><td>already local</td></tr>
                 <tr class="row-edge"><td>Musical key</td><td>Chroma + Krumhansl–Schmuckler</td><td>browser</td><td>&lt;1 ms</td><td>Correlate 12 pitch-class energies with 24 key profiles.</td><td>already local</td></tr>
-                <tr class="row-fast"><td>Speaking / singing, who, source, mood, energy, major/minor, style, steadiness</td><td id="mm-fast-model">gemini-decision-1</td><td>cloud</td><td id="mm-fast">~600 ms</td><td>Calibrated probabilities for fixed choices; 9 questions share one audio encode.</td><td>YAMNet / AudioSet classifier (idea)</td></tr>
+                <tr class="row-fast"><td>Speaking / singing, who, source, mood, energy, major/minor, style, steadiness, beat speed</td><td id="mm-fast-model">gemini-decision-1</td><td>cloud</td><td id="mm-fast">~600 ms</td><td>Calibrated probabilities for fixed choices; 10 questions share one audio encode.</td><td>YAMNet / AudioSet classifier (idea)</td></tr>
                 <tr class="row-gate"><td>Is this segment worth transcribing?</td><td>Rule on fast-lane output</td><td>browser</td><td>0 ms</td><td>Cheap classifier gates the expensive model (a cascade).</td><td>already local</td></tr>
                 <tr class="row-slow"><td>Words, lyrics, word counts</td><td id="mm-slow-model">gemini-flash-latest</td><td id="mm-slow-where">cloud</td><td id="mm-slow">~3 s</td><td>Open-ended text needs a generative / ASR model.</td><td><b>Whisper</b> via LOCAL_TRANSCRIBE_URL ✓</td></tr>
                 <tr class="row-slow"><td>Sound labels, notes</td><td>gemini-flash-latest</td><td>cloud</td><td>~3 s</td><td>Needs world knowledge, not a fixed list.</td><td>—</td></tr>

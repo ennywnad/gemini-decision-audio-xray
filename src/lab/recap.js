@@ -32,6 +32,8 @@ function describeMinute(ticks) {
   if (mood) parts.push(mood);
   const key = dominant(ticks, "key");
   if (key && (mode === "singing" || src === "recorded_music")) parts.push(key);
+  const beats = ticks.map((t) => t.bpm).filter(Boolean).sort((a, b) => a - b);
+  if (beats.length >= ticks.length / 3) parts.push(`~${beats[beats.length >> 1]} BPM`);
   const energy = ticks.reduce((s, t) => s + (t.energy || 0), 0) / ticks.length;
   if (energy >= 3) parts.push("loud"); // energy is a 0–4 score
   return parts.filter(Boolean).join(" · ");
@@ -77,7 +79,7 @@ export function buildRecapInput(data, now = Date.now()) {
       count((t) => t.mode === "singing" || t.mode === "humming_whistling"),
     )}, recorded music ${pct(count((t) => t.src === "recorded_music"))}, quiet ${pct(count((t) => t.src === "quiet_room"))}.`,
     "",
-    "Minute by minute (sound source · voice · speaking/singing · mood · key):",
+    "Minute by minute (sound source · voice · speaking/singing · mood · key · tempo):",
     ...runs.map((r) => `${span(r)}  ${r.what}`),
     "",
     heard.length ? "Words, lyrics and sounds transcribed (6 s clips):" : "No words or sounds were transcribed.",

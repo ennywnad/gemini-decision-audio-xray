@@ -12,6 +12,7 @@ export const LAB_LANES = [
       { id: "fft", name: "AnalyserNode", engine: "Web Audio FFT", desc: "8192-point FFT + time samples." },
       { id: "yin", name: "Pitch", engine: "YIN · DSP", desc: "Autocorrelation finds the period → note + cents." },
       { id: "key", name: "Key", engine: "Krumhansl–Schmuckler", desc: "12 pitch-class energies vs 24 key profiles." },
+      { id: "beat", name: "Tempo", engine: "spectral flux · autocorr", desc: "Onsets every 16 ms from the 16 kHz stream → BPM + beat phase." },
       { id: "ui", name: "Pitch & key panel", engine: "canvas", desc: "Draws the trace and the key." },
     ],
   },

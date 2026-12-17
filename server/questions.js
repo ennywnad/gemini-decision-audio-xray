@@ -307,6 +307,17 @@ export const LAB_QUESTIONS = {
       "Excellent: precise, controlled, and in tune.",
     ],
   },
+  beat_speed: {
+    type: "score",
+    instructions: "If there is a steady beat or pulse (music, clapping, tapping, a rhythmic chant), how fast is it?",
+    criteria: [
+      "No steady beat: speech, silence, noise, or free-time music.",
+      "Slow: under about 80 beats per minute, like a ballad or lullaby.",
+      "Moderate: about 80 to 110 beats per minute, a walking pace.",
+      "Upbeat: about 110 to 140 beats per minute, most pop and dance.",
+      "Fast: over about 140 beats per minute, running pace or faster.",
+    ],
+  },
 };
 
 // ── Bird Ear (/birds) ──────────────────────────────────────────────────────

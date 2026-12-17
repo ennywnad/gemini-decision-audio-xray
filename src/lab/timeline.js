@@ -48,6 +48,7 @@ const TRACKS = [
     colors: { speaking: C.aqua, singing: C.orange, humming_whistling: C.greyMid, rap_chant: C.greyDark },
   },
   { id: "energy", label: "Energy", kind: "bars" },
+  { id: "bpm", label: "Tempo", kind: "tempo" },
   { id: "key", label: "Key", kind: "key" },
 ];
 
@@ -154,6 +155,33 @@ export function mountTimeline(root) {
         continue;
       }
 
+      if (tr.kind === "tempo") {
+        // one dash per tick at its BPM (60 at the bottom, 200 at the top); a label where a beat starts
+        const y = (bpm) => h - 3 - ((Math.max(60, Math.min(200, bpm)) - 60) / 140) * (h - 6);
+        g.fillStyle = "rgba(18,17,15,0.55)";
+        g.font = "600 10px 'JetBrains Mono', monospace";
+        g.textBaseline = "middle";
+        let prev = null;
+        let lastLabelEnd = -Infinity;
+        for (const t of ticks) {
+          if (!t.bpm) {
+            prev = null;
+            continue;
+          }
+          g.fillRect(x(t.t), y(t.bpm) - 1, Math.max(1.5, cell), 2.5);
+          const starts = !prev || t.t - prev.t > MAX_GAP_MS || Math.abs(t.bpm - prev.bpm) > 6;
+          if (starts && x(t.t) + 4 >= lastLabelEnd) {
+            const text = `${t.bpm}`;
+            const ty = y(t.bpm) > h / 2 ? y(t.bpm) - 7 : y(t.bpm) + 8;
+            g.fillText(text, x(t.t) + 3, ty);
+            lastLabelEnd = x(t.t) + 3 + g.measureText(text).width + 8;
+          }
+          prev = t;
+        }
+        legend.innerHTML = `<span class="tl-note">height = BPM (60–200) from the edge beat tracker · blank = no steady beat</span>`;
+        continue;
+      }
+
       let runs = runsOf(ticks, tr.id);
       if (tr.kind === "key") runs = smoothKeyRuns(runs);
       const seen = new Set();
@@ -245,7 +273,8 @@ export function mountTimeline(root) {
          <span>voice</span><span>${sw(TRACKS[1], best.who)}</span>
          <span>mode</span><span>${sw(TRACKS[2], best.mode)}</span>
          <span>energy</span><span>${ENERGY_LABELS[Math.round(best.energy ?? 0)] ?? "—"} (${(best.energy ?? 0).toFixed(1)})</span>
-         <span>key</span><span>${best.key ?? "—"}</span>`
+         <span>key</span><span>${best.key ?? "—"}</span>
+         <span>tempo</span><span>${best.bpm ? `${best.bpm} BPM` : "—"}</span>`
       : `<b>${fmt(t)}</b><span class="tl-tip-wide">not listening</span>`;
     tip.hidden = false;
     const tipW = tip.offsetWidth;

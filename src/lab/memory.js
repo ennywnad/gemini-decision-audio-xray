@@ -52,6 +52,7 @@ export function createMemory() {
         energy: +(answers?.energy?.score ?? 0).toFixed(2),
         key: dsp?.key && dsp.key.confidence > 0.25 ? dsp.key.name : null,
         tune: dsp?.inTune ?? null,
+        bpm: dsp?.bpm ?? null,
       });
       if (m.ticks.length > MAX_TICKS) m.ticks.splice(0, m.ticks.length - MAX_TICKS);
       dirty = true;

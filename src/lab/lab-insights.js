@@ -74,6 +74,12 @@ export const LAB_INSIGHTS = [
     gradient: "clarity",
   },
   {
+    key: "beat_speed", category: "music", type: "score",
+    title: "Beat speed", why: "The model's sense of tempo. Compare with the measured BPM",
+    levels: ["No beat", "Slow", "Moderate", "Upbeat", "Fast"],
+    gradient: "sentiment",
+  },
+  {
     key: "vocal_mood", category: "feel", type: "choice",
     title: "Mood", why: "Emotional tone",
     labels: { joyful: "Joyful", calm: "Calm", focused: "Focused", tense: "Tense", sad: "Sad" },

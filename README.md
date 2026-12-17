@@ -23,12 +23,13 @@ A copy of X-Ray to iterate on. It shows **which engine does what**, with one cap
 
 | Lane | Engine | Cadence | What it gives |
 | --- | --- | --- | --- |
-| **Edge** | Plain DSP in the browser: YIN pitch + Krumhansl–Schmuckler key (`src/lab/edge-dsp.js`) | ~30×/s, no network | Note, cents off, musical key, in-tune % |
-| **Fast** | Gemini Decisions API: 9 questions in 1 call (`LAB_QUESTIONS`) | 1×/s, 3 s window | Speaking vs singing, adult/child voice, sound source, major/minor, style, mood, energy, pitch steadiness |
+| **Edge** | Plain DSP in the browser: YIN pitch + Krumhansl–Schmuckler key (`src/lab/edge-dsp.js`), spectral-flux beat tracker (`src/lab/tempo.js`) | ~30×/s (tempo: every 16 ms of audio), no network | Note, cents off, musical key, in-tune %, BPM with a beat-locked dot |
+| **Fast** | Gemini Decisions API: 10 questions in 1 call (`LAB_QUESTIONS`) | 1×/s, 3 s window | Speaking vs singing, adult/child voice, sound source, major/minor, style, mood, energy, pitch steadiness, beat speed |
 | **Slow** | Generative model, `gemini-flash-latest` **or a local Whisper server** (`/api/listen`) | 6 s segments, **gated** by the fast lane | Transcript / lyrics, word counts, sound labels |
 
 - **Cascade gate:** a segment goes to the slow lane only if the fast lane heard words, singing or music. Silence and noise are never sent.
-- **Math vs model:** the edge key's major/minor and in-tune % are shown next to the Decisions model's answers.
+- **Math vs model:** the edge key's major/minor, in-tune % and BPM are shown next to the Decisions model's answers
+  (major/minor, steadiness, beat speed).
 - **Memory:** a 30-minute timeline, digest, word counter and bird list, saved in `localStorage`.
 - **📝 What happened?** writes a short recap of that memory (`/api/summary`). It sends **text only**: minute-by-minute
   tallies plus the words heard, about 1–3 KB. Gemini or a local model through Ollama can write it; pick *both* to

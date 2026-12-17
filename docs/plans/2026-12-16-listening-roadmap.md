@@ -1,6 +1,6 @@
 # Listening roadmap: next features for Lab and Bird Ear
 
-_Dec 16, 2026 · status: in progress (items 0, 1 and 2 done)_
+_Dec 16, 2026 · status: in progress (items 0–3 done)_
 
 Every idea below follows the pattern the Lab already uses, so each one first answers
 **which lane does the work**:
@@ -115,13 +115,37 @@ conversation, a child singing in G major around 6:10, music after that") makes t
 Lesson learned: running `ollama serve` while the Ollama app is open starts a second server; each loads its own
 copy of the model, which doubles memory use and slows both down. Use one or the other.
 
-## 3. Tempo / BPM (S)
+## 3. Tempo / BPM (S) — done
 
-**Lane:** edge only (pure DSP).
-- Onset strength from spectral flux on the existing 8192-point analyser, then autocorrelate a 6 s window
-  and pick a BPM between 60 and 200 with octave correction (prefer 80–160).
-- UI: BPM plus a pulsing metronome dot in the Pitch & key panel, and a "tempo" track on the memory timeline.
-- Cross-check: add a Decisions `score` question ("How fast is the beat?") and show math vs model as with key.
+**Lane:** edge only (pure DSP), with a fast-lane cross-check.
+
+**What was built.**
+- `src/lab/tempo.js` runs on the **16 kHz worklet stream**, not the 8192-point analyser the roadmap first named:
+  the pitch code's 30 Hz `setInterval` jitters, while the sample stream gives exact 16 ms hops.
+  - Onset strength: log-compressed spectral flux of a 512-point FFT, hop 256 (62.5 frames/s), plus a bass-only
+    (≤ 250 Hz) flux used to place beats on kicks rather than off-beat hi-hats.
+  - Tempo: detrend, half-wave rectify and lightly blur the last 6 s, autocorrelate over 60–200 BPM, weight toward
+    120 BPM (log-Gaussian prior), add the 2× lag, octave-correct toward 80–160, parabolic interpolation.
+    The blur matters: without it a non-integer period (128 BPM = 29.3 hops) loses to a cleaner 1.5-beat peak.
+  - Rejects non-beats with two gates: peak strength ≥ 0.35 and **repeat** ≥ 0.16 (the beat must line up again
+    2 and 3 periods on; drums score ≥ 0.21, speech-like bursts ≤ 0.13).
+  - Phase: a comb at the period over the last 4 s gives the last beat time, so the UI can flash on the beat.
+- UI: BPM readout, a dot that flashes on predicted beats and a 1-2-3-4 counter in the Pitch & key panel; a Tempo
+  node in the pipeline and a row in the model map; a Tempo track on the memory timeline; BPM per minute in the
+  recap text.
+- Cross-check: a 10th Decisions question, `beat_speed` (score 0–4: no beat, slow < 80, moderate 80–110,
+  upbeat 110–140, fast > 140), with its own card and a "tempo: math vs model" verdict.
+
+**Results.**
+- Synthetic bench (12 s each): correct BPM for 85–155 rock, four-on-the-floor 124, swing 100, kick-only 90,
+  drumless chords 100, quiet and noisy 120. 62/72 report double and 174/190 report half (the intended 80–160
+  preference). Beat phase within 12 ms. No beat reported for silence, white noise or speech-like bursts.
+- Locks on after ~4.5 s; follows a 120 → 96 change in ~3.5 s.
+- In the browser (fake mic, 112 then 92 BPM): 112 at 4.5 s, 92 within ~5 s of the change, dot flashes on time.
+  The Decisions model's `beat_speed` hovered at 2.0–2.5 ("moderate", sometimes "upbeat") for both tempos:
+  it hears that there is a beat, but can't tell 112 from 92. The math is the better tool here.
+- Side finding: the slow lane's Gemini Flash "heard" Here Comes the Sun lyrics in a synthetic drum-and-bass loop
+  with no vocals. Worth a guard later (e.g. require the fast lane's speech/singing evidence before trusting lyrics).
 
 ## 4. Sing-this-note coach (M)
 
