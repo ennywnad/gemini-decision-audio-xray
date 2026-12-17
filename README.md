@@ -4,6 +4,9 @@ Mobile-first live audio analyzer for the **Gemini Decisions API**. Speak, and 7 
 decisions (language, speaker profile, sentiment, clarity, acoustic events, and more)
 update every second from a single API call. The decision latency is shown in large type.
 
+> Started from [thorwebdev/gemini-decision-audio-xray](https://github.com/thorwebdev/gemini-decision-audio-xray)
+> (X-Ray, Fluid ASCII and Wild Guess). This repo adds the 🧪 **Lab** and 🐦 **Bird Ear** pages.
+
 ## How it works
 
 - **Sources:** the **Mic** (`getUserMedia`) or a **Tab** (`getDisplayMedia`; desktop Chrome/Edge, tick "Share tab audio"). The Tab button is hidden on browsers that can't share a tab.
