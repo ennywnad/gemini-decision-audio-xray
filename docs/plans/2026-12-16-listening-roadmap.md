@@ -149,7 +149,7 @@ copy of the model, which doubles memory use and slows both down. Use one or the 
 
 ## 4. Sing-this-note coach (M) — done
 
-**For:** your son, as a game. It reuses the YIN pitch tracker, which is already accurate to about 1 cent on test tones.
+**For:** kids learning to sing in tune, as a game. It reuses the YIN pitch tracker, which is already accurate to about 1 cent on test tones.
 
 **What was built:** a new page, `/coach` (`coach.html`, `src/coach-main.js`, `src/coach/game.js`, `src/styles/coach.css`).
 - Warm-up finds a home note (median of 2.5 s of voiced frames, rounded, clamped to 45–79 MIDI). All targets are
