@@ -2,7 +2,7 @@ import express from "express";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { GoogleGenAI } from "@google/genai";
-import { QUESTIONS, ASCII_QUESTIONS, ANIMAL_QUESTIONS, LAB_QUESTIONS, BIRD_QUESTIONS } from "./questions.js";
+import { QUESTIONS, ASCII_QUESTIONS, ANIMAL_QUESTIONS, LAB_QUESTIONS, BIRD_QUESTIONS, COACH_QUESTIONS } from "./questions.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 8787;
@@ -105,7 +105,9 @@ async function handleDecisionRequest(req, res, defaultMode = "xray") {
           ? LAB_QUESTIONS
           : mode === "birds"
             ? BIRD_QUESTIONS
-            : QUESTIONS;
+            : mode === "coach"
+              ? COACH_QUESTIONS
+              : QUESTIONS;
   const t0 = performance.now();
   try {
     const result = await ai.decisions.create({
@@ -139,6 +141,7 @@ app.post("/api/ascii", (req, res) => handleDecisionRequest(req, res, "ascii"));
 app.post("/api/animals", (req, res) => handleDecisionRequest(req, res, "animals"));
 app.post("/api/lab", (req, res) => handleDecisionRequest(req, res, "lab"));
 app.post("/api/birds", (req, res) => handleDecisionRequest(req, res, "birds"));
+app.post("/api/coach", (req, res) => handleDecisionRequest(req, res, "coach"));
 
 // ── Lab "listen" lane: a generative model hears a longer segment ──────────
 // The Decisions API only classifies (yes/no, choice, score). Words, lyrics and species
@@ -748,6 +751,7 @@ if (process.env.NODE_ENV === "production") {
   app.get(["/animals", "/animals.html"], (_req, res) => res.sendFile(path.join(dist, "animals.html")));
   app.get(["/lab", "/lab.html"], (_req, res) => res.sendFile(path.join(dist, "lab.html")));
   app.get(["/birds", "/birds.html"], (_req, res) => res.sendFile(path.join(dist, "birds.html")));
+  app.get(["/coach", "/coach.html"], (_req, res) => res.sendFile(path.join(dist, "coach.html")));
   app.get(/^(?!\/api\/).*/, (_req, res) => res.sendFile(path.join(dist, "index.html")));
 }
 

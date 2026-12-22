@@ -5,7 +5,7 @@ decisions (language, speaker profile, sentiment, clarity, acoustic events, and m
 update every second from a single API call. The decision latency is shown in large type.
 
 > Started from [thorwebdev/gemini-decision-audio-xray](https://github.com/thorwebdev/gemini-decision-audio-xray)
-> (X-Ray, Fluid ASCII and Wild Guess). This repo adds the 🧪 **Lab** and 🐦 **Bird Ear** pages.
+> (X-Ray, Fluid ASCII and Wild Guess). This repo adds the 🧪 **Lab**, 🐦 **Bird Ear** and 🎤 **Sing Coach** pages.
 
 ## How it works
 
@@ -82,6 +82,23 @@ The same three-lane pattern, tuned for birds:
   Details in [the roadmap](docs/plans/2026-12-16-listening-roadmap.md).
 - Why the gate matters: a synthetic whistle scored `bird_present = 0.11` on the Decisions API, but the generative
   model alone confidently named a species. The cascade keeps those guesses out.
+
+## 🎤 Sing Coach (`/coach.html` or `/coach`)
+
+A singing game for kids, built for a phone: hear a note, sing it back, earn stars.
+
+- **Warm-up:** sing a comfy "laaa" and the median pitch becomes your home note. Every target is built around it.
+- **Levels:** 1 echo a note (hold 1.5 s within ±25¢), 2 two-note jumps (1 s, ±30¢), 3 Twinkle in your own key
+  (0.5 s per note, ±40¢). Each level opens when the one before it is finished.
+- **Stars per note:** ★ held it, ★★ within 4 s of starting to sing, ★★★ also within ±10¢ on average. The right note in
+  another octave counts. Wobbling out of the band pauses the ring but doesn't empty it.
+- **All scoring is edge DSP** (the Lab's YIN pitch tracker), so the game works offline. The coach's own tone is ignored
+  while it plays. Rules live in `src/coach/game.js`, separate from audio and DOM.
+- **Optional fast lane** (`/api/coach`, 2 Decisions questions, 1×/s while singing): "is this singing, humming or
+  talking?" and "child or adult voice?". They only add badges (🎤 on notes that were really sung) and unlock a
+  space theme after a child's singing is heard a few times. They never change stars, so a misfire can't spoil a game.
+  With `ACCESS_CODE` set, enter it on the Lab page first; without it the game still works.
+- Progress (home note, runs, best scores) is saved in `localStorage`.
 
 ## Run locally
 

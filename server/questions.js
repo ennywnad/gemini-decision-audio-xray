@@ -320,6 +320,31 @@ export const LAB_QUESTIONS = {
   },
 };
 
+// ── Sing coach (/coach) ────────────────────────────────────────────────────
+// The pitch scoring is pure DSP in the browser. These two questions only add badges: is this real
+// singing (not humming or talking), and does it sound like a child (unlocks a kid theme).
+export const COACH_QUESTIONS = {
+  vocal_mode: {
+    type: "choice",
+    instructions: "How is the main human voice in this clip being used?",
+    criteria: {
+      singing: "Singing with an open mouth: sustained, pitched notes or a 'laaa' sound.",
+      humming_whistling: "Humming with the mouth closed, or whistling.",
+      speaking: "Ordinary speech, not singing.",
+      none: "No human voice is present.",
+    },
+  },
+  who_is_vocalizing: {
+    type: "choice",
+    instructions: "Whose voice is most prominent in this clip?",
+    criteria: {
+      child: "A child's voice.",
+      adult: "An adult's voice.",
+      none: "No human voice.",
+    },
+  },
+};
+
 // ── Bird Ear (/birds) ──────────────────────────────────────────────────────
 // Fast lane for the bird page. The Decisions API can't name a species from an open set,
 // but it can say "is there a bird", what kind of sound it is, and a coarse family.

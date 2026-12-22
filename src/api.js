@@ -40,7 +40,7 @@ export const checkAccessCode = () => post("/api/auth");
 /** @returns {Promise<{seq:number, latencyMs:number, answers:object|null, usage:object|null, promptFeedback:object|null}>} */
 export const analyzeChunk = (seq, audioB64, signal, mode = "xray") => {
   const endpoint =
-    mode === "ascii" ? "/api/ascii" : mode === "animals" ? "/api/animals" : mode === "lab" ? "/api/lab" : mode === "birds" ? "/api/birds" : "/api/xray";
+    mode === "ascii" ? "/api/ascii" : mode === "animals" ? "/api/animals" : mode === "lab" ? "/api/lab" : mode === "birds" ? "/api/birds" : mode === "coach" ? "/api/coach" : "/api/xray";
   return post(endpoint, { seq, audio: audioB64, mimeType: "audio/wav", mode }, signal);
 };
 

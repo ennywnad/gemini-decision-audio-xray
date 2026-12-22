@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#f7f5f0" />
+    <meta name="color-scheme" content="light" />
+    <title>Sing Coach · sing this note</title>
+    <meta name="description" content="A singing game: hear a note, sing it back, earn stars. Pitch is measured in your browser." />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎤</text></svg>" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/src/styles/index.css" />
+    <link rel="stylesheet" href="/src/styles/coach.css" />
+  </head>
+  <body data-screen="home">
+    <div class="bg-grid" aria-hidden="true"></div>
+
+    <header class="coach-top">
+      <a href="/lab.html" class="coach-back mono">← Lab</a>
+      <span class="coach-brand">Sing <b>Coach</b></span>
+      <span class="mic-pill mono" id="mic-pill" hidden>🎤 on</span>
+    </header>
+
+    <main class="coach">
+      <!-- ─────────────── HOME ─────────────── -->
+      <section class="screen screen-home" aria-labelledby="home-title">
+        <h1 id="home-title" class="coach-title">Sing this <i>note</i></h1>
+        <p class="coach-lede">Hear a note, sing it back, earn stars.</p>
+
+        <div class="home-note box">
+          <div>
+            <span class="label mono">your note</span>
+            <b class="home-note-name" id="home-note">?</b>
+            <span class="home-note-sub" id="home-note-sub">Let's find a note that's comfy for you.</span>
+          </div>
+          <button type="button" class="btn-big" id="warmup-btn">🎤 Find my note</button>
+        </div>
+
+        <ol class="levels" id="levels"></ol>
+
+        <div class="box history">
+          <h2 class="box-title">Your stars</h2>
+          <ol class="history-list" id="history"><li class="muted">Play a level to see your stars here.</li></ol>
+        </div>
+
+        <details class="box how">
+          <summary>How it works</summary>
+          <p>
+            Your pitch is measured <b>in this browser</b> about 30 times a second with YIN, a pitch-finding algorithm. No
+            audio is needed for the stars, and it works offline. Hold the note inside the green band to fill the ring.
+            Singing the same note higher or lower (an octave) counts too.
+          </p>
+          <p>
+            If the server is reachable, Gemini Decisions also listens once a second and answers two questions: is this
+            <b>singing</b> (or humming or talking), and does it sound like a <b>child</b>? Those only add badges and a
+            space theme; they never change your stars.
+          </p>
+          <p class="mono how-status" id="how-status">checking Gemini…</p>
+        </details>
+      </section>
+
+      <!-- ─────────────── WARM-UP ─────────────── -->
+      <section class="screen screen-warmup" aria-labelledby="warm-title">
+        <h2 id="warm-title" class="coach-title">Sing a comfy <i>“laaa”</i></h2>
+        <p class="coach-lede">Not too high, not too low. Just hold one easy note.</p>
+        <div class="warm-ring" id="warm-ring" style="--p: 0">
+          <span class="warm-note" id="warm-note">—</span>
+        </div>
+        <button type="button" class="btn-ghost" data-go="home">Cancel</button>
+      </section>
+
+      <!-- ─────────────── PLAY ─────────────── -->
+      <section class="screen screen-play" aria-labelledby="play-title">
+        <div class="play-head">
+          <button type="button" class="btn-x" data-go="home" aria-label="Stop and go back">✕</button>
+          <h2 id="play-title" class="play-title"></h2>
+          <ol class="item-dots" id="item-dots" aria-label="Progress"></ol>
+        </div>
+
+        <p class="play-status" id="play-status" aria-live="polite">Listen…</p>
+
+        <div class="stage">
+          <div class="pitch-meter" id="meter" aria-hidden="true">
+            <span class="meter-band"></span>
+            <span class="meter-label meter-up mono">higher ↑</span>
+            <span class="meter-label meter-down mono">lower ↓</span>
+            <span class="meter-ball" id="meter-ball"></span>
+          </div>
+          <div class="target">
+            <div class="hold-ring" id="hold-ring" style="--p: 0"><span class="hold-icon" id="hold-icon">⭐</span></div>
+            <b class="target-note" id="target-note">—</b>
+            <span class="hint" id="hint">Sing!</span>
+          </div>
+        </div>
+
+        <ol class="steps" id="steps" aria-label="Notes in this round"></ol>
+
+        <div class="badges mono" id="badges" aria-live="polite"></div>
+
+        <div class="play-actions">
+          <button type="button" class="btn-ghost" id="again-btn">🔁 Hear it again</button>
+          <button type="button" class="btn-ghost" id="skip-btn">Skip ⏭</button>
+        </div>
+      </section>
+
+      <!-- ─────────────── DONE ─────────────── -->
+      <section class="screen screen-done" aria-labelledby="done-title">
+        <h2 id="done-title" class="coach-title"></h2>
+        <div class="done-stars" id="done-stars"></div>
+        <ol class="done-items" id="done-items"></ol>
+        <div class="done-actions">
+          <button type="button" class="btn-big" id="next-btn">Next level →</button>
+          <button type="button" class="btn-ghost" id="replay-btn">Play again</button>
+          <button type="button" class="btn-ghost" data-go="home">Home</button>
+        </div>
+      </section>
+    </main>
+
+    <div class="toast" id="toast" role="alert" hidden></div>
+
+    <script type="module" src="/src/coach-main.js"></script>
+  </body>
+</html>

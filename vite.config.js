@@ -14,6 +14,8 @@ const multiPageRoutePlugin = () => ({
         req.url = req.url.replace("/lab", "/lab.html");
       } else if (req.url === "/birds" || req.url?.startsWith("/birds?")) {
         req.url = req.url.replace("/birds", "/birds.html");
+      } else if (req.url === "/coach" || req.url?.startsWith("/coach?")) {
+        req.url = req.url.replace("/coach", "/coach.html");
       }
       next();
     });
@@ -39,6 +41,7 @@ export default defineConfig({
         animals: resolve(import.meta.dirname, "animals.html"),
         lab: resolve(import.meta.dirname, "lab.html"),
         birds: resolve(import.meta.dirname, "birds.html"),
+        coach: resolve(import.meta.dirname, "coach.html"),
       },
     },
   },

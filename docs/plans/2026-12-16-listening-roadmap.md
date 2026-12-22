@@ -1,6 +1,6 @@
 # Listening roadmap: next features for Lab and Bird Ear
 
-_Dec 16, 2026 · status: in progress (items 0–3 done)_
+_Dec 16, 2026 · status: in progress (items 0–4 done)_
 
 Every idea below follows the pattern the Lab already uses, so each one first answers
 **which lane does the work**:
@@ -147,19 +147,28 @@ copy of the model, which doubles memory use and slows both down. Use one or the 
 - Side finding: the slow lane's Gemini Flash "heard" Here Comes the Sun lyrics in a synthetic drum-and-bass loop
   with no vocals. Worth a guard later (e.g. require the fast lane's speech/singing evidence before trusting lyrics).
 
-## 4. Sing-this-note coach (M)
+## 4. Sing-this-note coach (M) — done
 
 **For:** your son, as a game. It reuses the YIN pitch tracker, which is already accurate to about 1 cent on test tones.
 
-**Design.** A new page (`/coach`) or a Lab mode:
-1. Play a target note (Web Audio oscillator, in a comfortable range picked from a short warm-up).
-2. The child sings; the edge lane scores **hold time within ±25¢**. A visual target band moves toward a goal.
-3. Levels: single notes → two-note intervals → short tunes ("Twinkle", in the key they naturally pick).
-4. The fast lane adds a fun layer: `vocal_mode` must be singing (no cheating by humming at a recorder),
-   and `who_is_vocalizing = child` can unlock a kid theme.
-- Everything except the optional Decisions call is local; this can work offline.
+**What was built:** a new page, `/coach` (`coach.html`, `src/coach-main.js`, `src/coach/game.js`, `src/styles/coach.css`).
+- Warm-up finds a home note (median of 2.5 s of voiced frames, rounded, clamped to 45–79 MIDI). All targets are
+  semitone offsets from it, so the game fits any voice.
+- The coach plays each target with a soft 3-harmonic tone; frames during the tone (+250 ms) are ignored.
+- Scoring per note: cumulative hold time inside the band (wobbles pause, don't reset); ★ pass, ★★ pass within 4 s
+  of first voice, ★★★ also ≤ 10¢ mean error. Octave-folded, so a child echoing a lower tone an octave up counts.
+- Levels: 5 single notes (±25¢, 1.5 s) → 4 two-note jumps (±30¢, 1 s) → Twinkle's first phrase (do do so so la la so,
+  ±40¢, 0.5 s per note). Unlocks in order; best score per level and the last 50 runs in `localStorage`.
+- Fast lane: `COACH_QUESTIONS` (`vocal_mode`, `who_is_vocalizing`) at `/api/coach`, polled only while singing.
+  **Changed from the plan:** it doesn't block humming ("no cheating"). A cloud classifier misfiring on a kid's
+  voice would make the game feel unfair, so it gives badges and a 🎤 mark per note instead, and 3 confident
+  "child singing" answers unlock a space theme (toggle on the home screen).
 
-**Done when:** a 3-level run is playable on a phone, with stars per note and a progress history in localStorage.
+**Tested:** rule unit tests (stars, octave folding, wobble, timeout, warm-up median, unlocks, storage), and a full
+3-level run in a 390 × 844 viewport with a fake singer (an oscillator steered to each target): perfect → ★★★,
+15¢ sharp → ★★, octave up → ★★★, skipped → 0, 4.5 s wrong then right → ★; 60¢ flat for 3 s then fixed → ★.
+No console errors. Not yet tried on a real phone or with a real child's voice: iOS may route the coach's tone to
+the earpiece while the mic is open, so check the volume there first.
 
 ## 5. Who's talking? Speaker enrollment (L, spike first)
 
